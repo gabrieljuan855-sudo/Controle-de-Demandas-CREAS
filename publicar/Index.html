@@ -884,6 +884,19 @@ function linhasSoGesuasCalc(){
   DB.casos.forEach(c => { const s = statusGes(c); if (s && s.tipo==='ok') usadas.add(s.g); });
   return DB.ges.linhas.filter(g => !usadas.has(g));
 }
+/* famílias só do GESUAS (sem caso aqui) que não vêm no relatório novo: a saída delas fica guardada */
+function familiasQueSaem(novas){
+  const nomes = new Set(novas.map(g => norm(g.responsavel))), cpfs = new Set(novas.map(g => soDig(g.cpf)).filter(Boolean));
+  return linhasSoGesuas().filter(g => !nomes.has(norm(g.responsavel)) && !(soDig(g.cpf) && cpfs.has(soDig(g.cpf))))
+    .map(g => ({responsavel:g.responsavel, tecnico:g.tecnico, inicio:g.inicio, servico:g.servico, bairro:g.bairro||'', cpf:g.cpf||''}));
+}
+/* saídas guardadas, a mais recente de cada família, sem as que voltaram ao GESUAS */
+const saidasGes = umaVezPorVersao(() => {
+  if (!temGes() || !(DB.ges.saidas||[]).length) return [];
+  const agora = new Set(DB.ges.linhas.map(g => norm(g.responsavel))), m = new Map();
+  DB.ges.saidas.forEach(g => { const k = norm(g.responsavel); if (!k || agora.has(k)) return; const v = m.get(k); if (!v || String(g.saiu_em) > String(v.saiu_em)) m.set(k, g); });
+  return [...m.values()];
+});
 /* casos em acompanhamento aqui, com repasse antigo, que não aparecem no relatório (desligados lá?) */
 function casosForaDoGesuas(novas, periodo){
   const velho = DB.ges; DB.ges = {...(velho||{}), linhas: novas, periodo: periodo || (velho||{}).periodo || ''}; novaVersao();
@@ -1107,6 +1120,8 @@ async function montarPrevia(files){
       prev.antes = DB.ges.linhas.length;
       prev.suspeito = linhas.length < prev.antes * 0.8 || prev.saem.length > Math.max(5, prev.antes * 0.2);
       prev.desligar = new Set(prev.suspeito ? [] : prev.saem);
+      // relatório suspeito (parcial): não guarda saídas de famílias só do GESUAS, que seriam falsas
+      prev.saemGes = prev.suspeito ? [] : familiasQueSaem(linhas);
     }
     if (acd) prev.foraGes = casosForaDoGesuas(linhas, acd.periodo).map(c => c.id).filter(id => !prev.saem.includes(id));
     if (acd) prev.vistos = casosVistos(linhas);
@@ -1501,6 +1516,8 @@ function listaCasos(f){
       L = [...L, ...G.map(g => ({ges:g}))];
     }
   }
+  // encerrados e desligados: também as famílias só do GESUAS que saíram do relatório
+  if (etapa==='encerrado' && coord() && (!f.pend || f.pend==='deslig') && !soCasos) L = [...L, ...saidasGes().map(g => ({ges:g, saiu:true}))];
   if (f.bairro) L = L.filter(it => bairroItem(it)===f.bairro);
   if (f.tec) L = L.filter(it => tecItem(it)===f.tec);
   if (f.busca && f.busca.trim()) L = L.filter(it => casaBusca(it.ges ? txtGes(it.ges) : txtCaso(it), f.busca));
@@ -1523,8 +1540,8 @@ const ORDENS = {
   cx:      it => it.ges ? '' : String(it.complexidade||''),
   ges:     it => it.ges ? 'ok' : ((statusGes(it)||{}).tipo||''),
   prio:    it => it.ges || !it.prioridade ? '' : String(it.prioridade),
-  fim:     it => it.ges ? '' : String(fimCaso(it)||''),
-  desf:    it => it.ges ? '' : norm(String(it.desfecho||'').replace(/^Desligado: /,'')),
+  fim:     it => it.ges ? String(it.ges.saiu_em||'') : String(fimCaso(it)||''),
+  desf:    it => it.ges ? (it.saiu ? 'saiu do gesuas' : '') : norm(String(it.desfecho||'').replace(/^Desligado: /,'')),
 };
 /* data em que o caso saiu: o desligamento do acompanhamento ou, nos outros encerramentos, a data do desfecho */
 const fimCaso = c => c.etapa==='encerrado' ? (c.desligamento || c.desfecho_data || '') : '';
@@ -1583,7 +1600,9 @@ function vCasos(){
   const comExp = (it, html) => html + (mesmoSel(S.sel, it.ges ? {fam:it.ges.responsavel} : {caso:it.id}) ? expansaoHtml() : '');
   // encerrados: quem acompanhava, desde quando, quando saiu e por quê
   const linhaEnc = c => `<tr data-lc="${c.id}" tabindex="0"${selCls({caso:c.id})}><td class="mono">${c.id}</td><td><div class="nm">${vitimasComCopia(c)}</div>${respDif(c)||bairroDe(c)?`<div class="muted" style="font-size:12px">${respDif(c)?'Resp.: '+comCopia(respDif(c)):''}${respDif(c)&&bairroDe(c)?' · ':''}${esc(bairroDe(c))}</div>`:''}${pendTag(c)}</td><td class="mono">${fmt(c.recebido)}</td><td>${c.tecnica?`${esc(c.tecnica)}${c.inicio_acomp?`<div class="muted" style="font-size:12px">desde ${fmt(c.inicio_acomp)}</div>`:''}`:'<span class="muted">—</span>'}</td><td class="mono">${fimCaso(c) ? fmt(fimCaso(c)) : '—'}</td><td>${c.desligamento?'<span class="pill p-encerrado">Desligado</span>':''}<div style="font-size:13px">${esc(String(c.desfecho||'—').replace(/^Desligado: (.)/, (m, x) => x.toUpperCase()))}</div>${c.desfecho_obs?`<div class="muted" style="font-size:12px">${esc(c.desfecho_obs)}</div>`:''}</td></tr>`;
-  const rows = V.map(c => comExp(c, c.ges ? (acomp ? linhaGes(c.ges) : linhaGesAtend(c.ges)) : encer ? linhaEnc(c) : repasse
+  // família só do GESUAS que saiu do relatório: não tem ficha aqui, a linha só informa
+  const linhaSaida = g => `<tr style="cursor:default"><td class="muted" style="font-size:12px">GESUAS${ehMSE(g)?' · MSE':''}</td><td><div class="nm">${esc(TIT(g.responsavel))}</div><div class="muted" style="font-size:12px">Responsável no GESUAS${g.bairro?' · '+esc(TIT(g.bairro)):''}</div></td><td class="muted">—</td><td>${esc(nomeTecnica(g.tecnico))}${g.inicio?`<div class="muted" style="font-size:12px">desde ${esc(g.inicio)}</div>`:''}</td><td class="mono">${g.saiu_em?fmt(g.saiu_em):'—'}</td><td><span class="pill p-encerrado">Desligado</span><div style="font-size:13px">Saiu do GESUAS</div><div class="muted" style="font-size:12px">sem caso neste sistema</div></td></tr>`;
+  const rows = V.map(c => comExp(c, c.saiu ? linhaSaida(c.ges) : c.ges ? (acomp ? linhaGes(c.ges) : linhaGesAtend(c.ges)) : encer ? linhaEnc(c) : repasse
     ? `<tr data-lc="${c.id}" tabindex="0"${selCls({caso:c.id})}><td class="mono">${c.id}</td><td><div class="nm">${vitimasComCopia(c)}</div>${respDif(c)?`<div class="muted" style="font-size:12px">Resp.: ${comCopia(respDif(c))}</div>`:''}${pendTag(c)}</td><td>${prio(c.prioridade)||'<span class="muted">—</span>'}</td><td>${c.etapa==='repasse'?'<span class="pill p-repasse">Escolha da técnica</span>':saiuGes(c)?'<span class="pill p-encerrado" title="A família já esteve no GESUAS e não aparece no último relatório">Saiu do GESUAS</span>':'<span class="pill p-repasse" title="Repassado à técnica e ainda não encontrado no relatório do GESUAS">Inclusão no GESUAS</span>'}</td><td>${c.tecnica?esc(c.tecnica):'<span class="muted">—</span>'}</td>${desdeCel(c)}<td>${c.etapa==='repasse'?'<span class="muted">—</span>':gesSit(c)}</td></tr>`
     : acomp
     ? `<tr data-lc="${c.id}" tabindex="0"${selCls({caso:c.id})}><td class="mono">${c.id}</td><td><div class="nm">${vitimasComCopia(c)}</div>${respDif(c)?`<div class="muted" style="font-size:12px">Resp.: ${comCopia(respDif(c))}</div>`:''}${pendTag(c)}</td><td>${esc(tecnicaRef(c))}</td><td class="mono">${fmt(c.inicio_acomp)}</td><td>${COMPLEX[c.complexidade]||'—'}</td>${gesCells(c)}</tr>`
@@ -1691,6 +1710,9 @@ function pdfLista(){
     f.prio && 'prioridade '+(PRIO[f.prio]||f.prio), f.busca && `busca "${f.busca}"`].filter(Boolean).join(' · ');
   const p = t => t ? `<div class="p">${t}</div>` : '';
   const linhas = L.map(it => {
+    if (it.saiu){ const g = it.ges;
+      return [`<span class="mono">GESUAS${ehMSE(g)?' · MSE':''}</span>`, `<b>${esc(TIT(g.responsavel))}</b>${p(['Responsável no GESUAS', g.bairro && esc(TIT(g.bairro))].filter(Boolean).join(' · '))}`,
+        '<span class="p">Incluída direto no GESUAS</span>', `Desligado${p(esc(nomeTecnica(g.tecnico)))}${p('saiu do GESUAS'+(g.saiu_em ? ' em '+fmt(g.saiu_em) : ''))}`, '—', 'Saiu do GESUAS']; }
     if (it.ges){ const g = it.ges;
       return [`<span class="mono">GESUAS${ehMSE(g)?' · MSE':''}</span>`, `<b>${esc(TIT(g.responsavel))}</b>${p(['Responsável no GESUAS', g.bairro && esc(TIT(g.bairro))].filter(Boolean).join(' · '))}`,
         `<span class="p">Incluída direto no GESUAS</span>${p(g.inicio ? 'início '+esc(g.inicio) : '')}`, `Em acompanhamento${p(esc(nomeTecnica(g.tecnico)))}${p(g.inicio ? 'desde '+esc(g.inicio) : '')}`, '—', `Registrado${p('PAF '+esc((g.paf||'em branco').toLowerCase()))}`]; }
@@ -1709,7 +1731,9 @@ function pdfLista(){
 function baixarCsv(){
   const L = ordenar(listaCasos(filtrosAtuais()), S.ordem || (ETAPAS_FILA.includes(S.f.etapa) ? 'fila' : ''));
   const cab = ['Nº','Vítima(s)','Responsável familiar','CPF','Bairro','Endereço','Contato','Remetente','Documento','Recebido','Prazo','Prioridade','Etapa','Desfecho','Técnica','Início do acompanhamento','Situação no GESUAS','PAF (GESUAS)'];
-  const linhas = L.map(it => { if (it.ges){ const g = it.ges;
+  const linhas = L.map(it => { if (it.saiu){ const g = it.ges;
+      return ['GESUAS'+(ehMSE(g)?' (MSE)':''), '', TIT(g.responsavel), fmtCpf(g.cpf), g.bairro?TIT(g.bairro):'', '', '', '', '', '', '', '', 'Desligado: saiu do GESUAS'+(g.saiu_em?' em '+fmt(g.saiu_em):''), '', nomeTecnica(g.tecnico), g.inicio, 'Saiu do GESUAS', '']; }
+    if (it.ges){ const g = it.ges;
       return ['GESUAS'+(ehMSE(g)?' (MSE)':''), '', TIT(g.responsavel), fmtCpf(g.cpf), g.bairro?TIT(g.bairro):'', g.endereco||'', '', '', '', '', '', '', ETAPAS.acompanhamento, '', nomeTecnica(g.tecnico), g.inicio, 'Só no GESUAS', g.paf||'Em branco']; }
     const c = it, s = statusGes(c);
     return [c.id, pessoasTxt(c), c.responsavel, c.cpf, bairroDe(c), c.endereco, c.contato, remDe(c), `${c.doc_tipo||''} ${c.doc_num||''}`.trim(), fmt(c.recebido), c.prazo?fmt(c.prazo)+(c.prazo_respondido?' (respondido)':''):'',
@@ -2536,6 +2560,7 @@ function vGesuas(){
       ${prev.saem.length&&prev.suspeito?`<div class="dup" style="margin-top:10px;border-color:var(--crit);background:var(--crit-soft)"><b style="color:var(--crit)">Confira o relatório antes de salvar.</b> Ele tem ${prev.ges.linhas.length} famílias, e o anterior tinha ${prev.antes}; ${prev.saem.length} casos sairiam de uma vez. Isso costuma acontecer quando o relatório é exportado só de uma técnica. Por segurança, nenhum caso vem marcado para desligar: marque só os que saíram mesmo.</div>`:''}
       ${prev.saem.length?`<div style="margin-top:10px"><b>${prev.saem.length} ${prev.saem.length===1?'família saiu':'famílias saíram'} do GESUAS</b> desde o relatório anterior. ${prev.suspeito?'Marque as que devem ser desligadas ao salvar:':`${prev.saem.length===1?'Será desligada':'Serão desligadas'} ao salvar. Desmarque se alguma estiver errada:`}
         <div class="stack" style="gap:4px;margin-top:6px">${prev.saem.map(id => { const c = DB.casos.find(x => x.id===id); return `<label class="chk"><input type="checkbox" data-saida="${id}" ${prev.desligar.has(id)?'checked':''}><span>${esc(nomeCaso(c))} <span class="mono muted">${id}</span> · ${esc(tecnicaRef(c))}</span></label>`; }).join('')}</div></div>`:''}
+      ${(prev.saemGes||[]).length?`<div style="margin-top:10px"><b>${prev.saemGes.length} ${prev.saemGes.length===1?'família que estava só no GESUAS saiu':'famílias que estavam só no GESUAS saíram'}</b> do relatório (sem caso neste sistema). Ao salvar, ${prev.saemGes.length===1?'ela fica':'elas ficam'} em <b>Desligados</b>, com a técnica e a data.</div>`:''}
       ${prev.foraGes.length?`<details style="margin-top:10px"><summary style="cursor:pointer"><b>${prev.foraGes.length} caso${prev.foraGes.length>1?'s':''} em acompanhamento aqui não aparece${prev.foraGes.length>1?'m':''} no GESUAS</b> (já estiveram no GESUAS e saíram antes, ou repasse há mais de 90 dias). Marque os que já foram desligados para desligar junto.</summary>
         <div class="stack" style="gap:4px;margin-top:6px">${prev.foraGes.map(id => { const c = DB.casos.find(x => x.id===id); return `<label class="chk"><input type="checkbox" data-saida="${id}" ${prev.desligar.has(id)?'checked':''}><span>${esc(nomeCaso(c))} <span class="mono muted">${id}</span>${c.inicio_acomp?' · repasse '+fmt(c.inicio_acomp):''}</span></label>`; }).join('')}</div></details>`:''}
       ${salvavel?'':'<div>Nada a salvar: importe o Famílias Acompanhadas por Técnico ou o Famílias Atendidas por Técnico.</div>'}
@@ -3344,7 +3369,7 @@ function bind(){
       const P = S.gPrevia, st = $('#gStatus'), at = P.atendimentos, LOTE = 1000;
       // primeiro a lista do GESUAS e os casos; depois os atendimentos em lotes, com progresso na tela
       st.textContent = 'Salvando a lista do GESUAS…';
-      const r = await run('api_importarGesuas', {ges:P.ges||null, desligar:[...P.desligar], completar:P.completar, vistos:P.vistos||[], atendimentos:[], fim:!at.length});
+      const r = await run('api_importarGesuas', {ges:P.ges||null, desligar:[...P.desligar], saidasGes:P.saemGes||[], completar:P.completar, vistos:P.vistos||[], atendimentos:[], fim:!at.length});
       let novos = 0, lista = r.atend;
       for (let i = 0; i < at.length; i += LOTE){
         st.textContent = `Salvando atendimentos: ${Math.min(i+LOTE, at.length)} de ${at.length}…`;

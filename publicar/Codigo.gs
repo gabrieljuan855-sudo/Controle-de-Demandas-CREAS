@@ -143,6 +143,8 @@ var ESQUEMA = {
   Discussoes: ['id', 'caso_id', 'data', 'texto', 'criado_em', 'criado_por'],
   Historico: ['data_hora', 'usuario', 'caso_id', 'acao'],
   GESUAS: ['tecnico', 'responsavel', 'inicio', 'servico', 'paf', 'cpf', 'nis', 'bairro', 'endereco'],
+  // famílias que estavam só no GESUAS (sem caso aqui) e saíram do relatório: guardadas na importação
+  GESUAS_Saidas: ['responsavel', 'tecnico', 'inicio', 'servico', 'bairro', 'cpf', 'saiu_em', 'relatorio', 'criado_por'],
   Atendimentos: ['chave', 'tecnico', 'responsavel', 'cpf', 'nis', 'bairro', 'data'],
   CRM: ['id', 'criado_em', 'criado_por', 'fonte', 'entrada', 'processo', 'chave', 'origem', 'situacao', 'nome', 'nascimento', 'cpf', 'telefone',
     'endereco', 'bairro', 'tecnica', 'status', 'status_data', 'gesuas', 'caso_id', 'obs', 'atualizado_em'],
@@ -595,8 +597,18 @@ function lerGesuas(cfg) {
       var o = paraCliente(g);
       o.inicio = g.inicio instanceof Date ? Utilities.formatDate(g.inicio, FUSO, 'dd/MM/yyyy') : String(g.inicio);
       return o;
-    })
+    }),
+    saidas: lerSaidasGes()
   };
+}
+
+/** Famílias só do GESUAS que saíram do relatório (aparecem em Desligados). Datas como texto. */
+function lerSaidasGes() {
+  var txt = function (v, f) { return v instanceof Date ? Utilities.formatDate(v, FUSO, f) : String(v == null ? '' : v); };
+  return lerTabela('GESUAS_Saidas').map(function (s) {
+    return { responsavel: txt(s.responsavel), tecnico: txt(s.tecnico), inicio: txt(s.inicio, 'dd/MM/yyyy'), servico: txt(s.servico),
+      bairro: txt(s.bairro), cpf: txt(s.cpf), saiu_em: txt(s.saiu_em, 'yyyy-MM-dd'), relatorio: txt(s.relatorio) };
+  });
 }
 
 /** Atendimentos do GESUAS em formato compacto: [técnico, responsável, cpf, bairro, data]. */
@@ -1071,6 +1083,12 @@ function api_importarGesuas(p) {
       gravarConfig('gesuas_origem', p.ges.origem || '', 'Arquivo do último relatório do GESUAS importado');
       gravarConfig('gesuas_periodo', p.ges.periodo || '', 'Período do último relatório do GESUAS');
       gravarConfig('gesuas_importado_em', Utilities.formatDate(agora, FUSO, 'dd/MM/yyyy HH:mm'), 'Quando o relatório foi importado');
+      // famílias que estavam só no GESUAS e não vieram neste relatório: ficam guardadas para a lista de desligados
+      var saiu = Utilities.formatDate(agora, FUSO, 'yyyy-MM-dd'), quem = emailAtual();
+      if ((p.saidasGes || []).length) inserirLinhas('GESUAS_Saidas', p.saidasGes.map(function (g) {
+        return { responsavel: String(g.responsavel || ''), tecnico: String(g.tecnico || ''), inicio: String(g.inicio || ''), servico: String(g.servico || ''),
+          bairro: String(g.bairro || ''), cpf: String(g.cpf || ''), saiu_em: saiu, relatorio: (p.ges && p.ges.origem) || '', criado_por: quem };
+      }));
     }
     var desligar = (p.desligar || []).map(String), completar = {}, vistos = {};
     (p.completar || []).forEach(function (x) { completar[String(x.id)] = x.campos || {}; });
