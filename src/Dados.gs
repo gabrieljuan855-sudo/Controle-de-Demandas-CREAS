@@ -15,6 +15,8 @@ var ESQUEMA = {
   Discussoes: ['id', 'caso_id', 'data', 'texto', 'criado_em', 'criado_por'],
   Historico: ['data_hora', 'usuario', 'caso_id', 'acao'],
   GESUAS: ['tecnico', 'responsavel', 'inicio', 'servico', 'paf', 'cpf', 'nis', 'bairro', 'endereco'],
+  // famílias que estavam só no GESUAS (sem caso aqui) e saíram do relatório: guardadas na importação
+  GESUAS_Saidas: ['responsavel', 'tecnico', 'inicio', 'servico', 'bairro', 'cpf', 'saiu_em', 'relatorio', 'criado_por'],
   Atendimentos: ['chave', 'tecnico', 'responsavel', 'cpf', 'nis', 'bairro', 'data'],
   CRM: ['id', 'criado_em', 'criado_por', 'fonte', 'entrada', 'processo', 'chave', 'origem', 'situacao', 'nome', 'nascimento', 'cpf', 'telefone',
     'endereco', 'bairro', 'tecnica', 'status', 'status_data', 'gesuas', 'caso_id', 'obs', 'atualizado_em'],
