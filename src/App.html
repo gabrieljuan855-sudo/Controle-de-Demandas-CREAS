@@ -647,6 +647,7 @@ function renderNav(){
       ['casos','Casos', nAtivos, 'Em atendimento: triagem, avaliação social, repasse e acompanhamento, com as famílias que estão só no GESUAS','casos'],
       ['sub:avaliacao','Avaliação social', nAval, 'Fila da avaliação social'],
       ...tecs.map(t => ['tec:'+t.k, t.nome, t.n, `Famílias em acompanhamento com ${t.nome}`]),
+      ['desligados','Desligados', '', 'Casos que saíram do acompanhamento: técnica, data e motivo do desligamento'],
       ['gesuas','Conferência GESUAS','','','gesuas'],
       ['indicadores','Indicadores','','','indicadores']
     ];
@@ -658,13 +659,15 @@ function renderNav(){
   const sistemas = coord() && temCrm() ? [['sis:creas','CREAS','','CREAS: Centro de Referência Especializado de Assistência Social','creas'],['sis:crm','CRM','','CRM: Centro de Referência da Mulher','mulher']] : [];
   const naLista = ['casos','caso','familia'].includes(S.view);
   const naTec = S.view==='casos' && ['ativos','acompanhamento'].includes(S.f.etapa) && S.f.tec;
+  const naDesl = S.view==='casos' && S.f.etapa==='encerrado' && S.f.pend==='deslig';
   const ligado = k => k==='sis:crm' ? modoCrm() : k==='sis:creas' ? !modoCrm()
     : cseg(k) ? modoCrm() && S.crm.seg===cseg(k)
     : k==='crm' ? modoCrm() && ['fazer','todos'].includes(S.crm.seg)
     : sub(k) ? S.view==='casos' && S.f.etapa===sub(k)
     : tec(k) ? naTec && S.f.tec===tec(k)
-    : k==='casos' ? naLista && !(S.view==='casos' && S.f.etapa==='avaliacao') && !naTec : S.view===k;
-  const filho = k => sub(k) || tec(k) || cseg(k);
+    : k==='desligados' ? naDesl
+    : k==='casos' ? naLista && !(S.view==='casos' && S.f.etapa==='avaliacao') && !naTec && !naDesl : S.view===k;
+  const filho = k => sub(k) || tec(k) || cseg(k) || k==='desligados';
   const botao = ([k,l,c,t,i]) => `<button class="${ligado(k)?'on':''}${filho(k)?' sub':''}" data-go="${esc(k)}"${t?` title="${esc(t)}"`:''}${ligado(k)?' aria-current="page"':''}>${i?ic(i):''}<span class="lbl">${esc(l)}</span>${c!==''?`<span class="count">${c}</span>`:''}</button>`;
   // os subitens ficam num bloco próprio: no computador, com o menu recolhido, ele se fecha deslizando
   const subs = principal.filter(([k]) => filho(k)), resto = principal.filter(([k]) => !filho(k));
@@ -678,9 +681,9 @@ function renderNav(){
     if (k==='sis:crm' || k==='sis:creas'){ if (ligado(k)) return; return go(k==='sis:crm' ? 'crm' : 'painel'); }
     if (k==='crm' || cseg(k)){ LIM_LISTA = 300; S.crm.seg = cseg(k) || 'fazer'; S.crmSel = null; return go('crm'); }
     if (k==='campo') lsSet(COMPLETO_KEY, null);
-    if (k==='casos' || sub(k) || tec(k)){ LIM_LISTA = 300; S.ordem = ''; S.maisFiltros = false;
-      S.f = tec(k) ? {...FILTRO_VAZIO, etapa:'ativos', tec:tec(k)} : {...FILTRO_VAZIO, etapa: sub(k) || 'ativos'}; }
-    go(sub(k) || tec(k) ? 'casos' : k);
+    if (k==='casos' || sub(k) || tec(k) || k==='desligados'){ LIM_LISTA = 300; S.ordem = ''; S.maisFiltros = false;
+      S.f = tec(k) ? {...FILTRO_VAZIO, etapa:'ativos', tec:tec(k)} : k==='desligados' ? {...FILTRO_VAZIO, etapa:'encerrado', pend:'deslig'} : {...FILTRO_VAZIO, etapa: sub(k) || 'ativos'}; }
+    go(sub(k) || tec(k) || k==='desligados' ? 'casos' : k);
   });
   renderBarra();
 }
@@ -846,11 +849,12 @@ const PENDENCIAS = {
   semfam:   ['Confirmado no GESUAS sem a família escolhida', c => (statusGes(c)||{}).tipo==='manual', 'ges'],
   registrado:['Registrado no GESUAS', c => ['ok','manual'].includes((statusGes(c)||{}).tipo), 'ges', g => true],
   paf:      ['PAF em branco no GESUAS', c => { const x = statusGes(c); return !!x && x.tipo==='ok' && x.paf!=='Preenchido'; }, 'ges', g => g.paf!=='Preenchido'],
+  deslig:   ['Desligados do acompanhamento', c => c.etapa==='encerrado' && !!(c.desligamento || c.inicio_acomp)],
   pendreg:  ['Com pendência em aberto (registros)', c => pendAbertas(c).length > 0],
   sematend: [() => `Sem atendimento no GESUAS há ${LIM().atendimento}+ dias`, c => { const x = statusGes(c); return !!x && x.tipo==='ok' && semAtendimento(x.g); }, 'atend', g => semAtendimento(g)],
 };
 /* aba em que cada situação do GESUAS aparece: quem ainda não foi achado lá está em Repasse */
-const etapaDaPend = k => ['nreg','conferir','depois','antigo'].includes(k) ? 'repasse' : 'acompanhamento';
+const etapaDaPend = k => ['nreg','conferir','depois','antigo'].includes(k) ? 'repasse' : k==='deslig' ? 'encerrado' : 'acompanhamento';
 const pendDisponiveis = () => Object.keys(PENDENCIAS).filter(k => { const t = PENDENCIAS[k][2];
   if (!coord()) return k==='parada';
   return !t || (t==='ges' && temGes()) || (t==='atend' && temGes() && temAtend() && coberturaAtend() >= LIM().atendimento); });
@@ -919,7 +923,11 @@ const ORDENS = {
   cx:      it => it.ges ? '' : String(it.complexidade||''),
   ges:     it => it.ges ? 'ok' : ((statusGes(it)||{}).tipo||''),
   prio:    it => it.ges || !it.prioridade ? '' : String(it.prioridade),
+  fim:     it => it.ges ? '' : String(fimCaso(it)||''),
+  desf:    it => it.ges ? '' : norm(String(it.desfecho||'').replace(/^Desligado: /,'')),
 };
+/* data em que o caso saiu: o desligamento do acompanhamento ou, nos outros encerramentos, a data do desfecho */
+const fimCaso = c => c.etapa==='encerrado' ? (c.desligamento || c.desfecho_data || '') : '';
 /* filas (triagem, avaliação, repasse): prioridade 1, 2, 3, depois sem prioridade; em cada uma, o mais antigo primeiro */
 const ETAPAS_FILA = ['triagem','avaliacao','repasse'];
 function ordenarFila(L){
@@ -943,7 +951,7 @@ function opcoesLista(){
 }
 let LIM_LISTA = 300;
 function vCasos(){
-  const f = filtrosAtuais(), acomp = f.etapa==='acompanhamento', repasse = f.etapa==='repasse';
+  const f = filtrosAtuais(), acomp = f.etapa==='acompanhamento', repasse = f.etapa==='repasse', encer = f.etapa==='encerrado';
   // abas que trazem também as famílias que estão só no GESUAS
   const comGes = acomp || f.etapa==='ativos';
   const fila = ETAPAS_FILA.includes(f.etapa);
@@ -961,6 +969,7 @@ function vCasos(){
     return `<th${on?' aria-sort="'+(on===' ↑'?'ascending':'descending')+'"':''}><button type="button" class="ord${on?' on':''}" data-ord="${k}" title="Ordenar">${l}${on}</button></th>`; };
   const head = acomp
     ? th('id','Nº')+th('nome','Vítima(s) / família')+th('tec','Técnica')+th('inicio','Início')+th('cx','Complexidade')+th('ges','No GESUAS')+'<th>PAF (GESUAS)</th>'
+    : encer ? th('id','Nº')+th('nome','Vítima(s) / família')+th('recebido','Recebido')+th('tec','Técnica')+th('fim','Encerrado em')+th('desf','Desfecho')
     : repasse ? th('id','Nº')+th('nome','Vítima(s) / família')+th('prio','Prior.')+th('sit','Aguardando')+th('tec','Técnica')+th('desde','Desde')+th('ges','No GESUAS')
     : th('id','Nº')+th('nome','Vítima(s) / família')+th('prio','Prior.')+th('rem','Remetente')+th('recebido','Recebido')+th('prazo','Prazo')+(fila ? th('mov','Última movimentação') : th('etapa','Etapa'));
   const total = L.length, V = L.slice(0, LIM_LISTA);
@@ -972,7 +981,9 @@ function vCasos(){
     if (fila){ const u = ultimaMov(c), d = dias(u); return `<td class="mono"${c.etapa==='avaliacao'&&d>LIM().avaliacao?' style="color:var(--warn);font-weight:600"':''}>${fmt(u)}<div class="muted" style="font-size:12px;font-weight:400">há ${d} dia${d===1?'':'s'}</div></td>`; }
     return `<td>${pill(c)}${c.etapa==='acompanhamento'?`<div class="muted" style="font-size:12px">${esc(tecnicaRef(c))}</div>`:c.etapa==='encerrado'&&c.desfecho?`<div class="muted" style="font-size:12px">${esc(c.desfecho)}</div>`:''}</td>`; };
   const comExp = (it, html) => html + (mesmoSel(S.sel, it.ges ? {fam:it.ges.responsavel} : {caso:it.id}) ? expansaoHtml() : '');
-  const rows = V.map(c => comExp(c, c.ges ? (acomp ? linhaGes(c.ges) : linhaGesAtend(c.ges)) : repasse
+  // encerrados: quem acompanhava, desde quando, quando saiu e por quê
+  const linhaEnc = c => `<tr data-lc="${c.id}" tabindex="0"${selCls({caso:c.id})}><td class="mono">${c.id}</td><td><div class="nm">${vitimasComCopia(c)}</div>${respDif(c)||bairroDe(c)?`<div class="muted" style="font-size:12px">${respDif(c)?'Resp.: '+comCopia(respDif(c)):''}${respDif(c)&&bairroDe(c)?' · ':''}${esc(bairroDe(c))}</div>`:''}${pendTag(c)}</td><td class="mono">${fmt(c.recebido)}</td><td>${c.tecnica?`${esc(c.tecnica)}${c.inicio_acomp?`<div class="muted" style="font-size:12px">desde ${fmt(c.inicio_acomp)}</div>`:''}`:'<span class="muted">—</span>'}</td><td class="mono">${fimCaso(c) ? fmt(fimCaso(c)) : '—'}</td><td>${c.desligamento?'<span class="pill p-encerrado">Desligado</span>':''}<div style="font-size:13px">${esc(String(c.desfecho||'—').replace(/^Desligado: (.)/, (m, x) => x.toUpperCase()))}</div>${c.desfecho_obs?`<div class="muted" style="font-size:12px">${esc(c.desfecho_obs)}</div>`:''}</td></tr>`;
+  const rows = V.map(c => comExp(c, c.ges ? (acomp ? linhaGes(c.ges) : linhaGesAtend(c.ges)) : encer ? linhaEnc(c) : repasse
     ? `<tr data-lc="${c.id}" tabindex="0"${selCls({caso:c.id})}><td class="mono">${c.id}</td><td><div class="nm">${vitimasComCopia(c)}</div>${respDif(c)?`<div class="muted" style="font-size:12px">Resp.: ${comCopia(respDif(c))}</div>`:''}${pendTag(c)}</td><td>${prio(c.prioridade)||'<span class="muted">—</span>'}</td><td>${c.etapa==='repasse'?'<span class="pill p-repasse">Escolha da técnica</span>':saiuGes(c)?'<span class="pill p-encerrado" title="A família já esteve no GESUAS e não aparece no último relatório">Saiu do GESUAS</span>':'<span class="pill p-repasse" title="Repassado à técnica e ainda não encontrado no relatório do GESUAS">Inclusão no GESUAS</span>'}</td><td>${c.tecnica?esc(c.tecnica):'<span class="muted">—</span>'}</td>${desdeCel(c)}<td>${c.etapa==='repasse'?'<span class="muted">—</span>':gesSit(c)}</td></tr>`
     : acomp
     ? `<tr data-lc="${c.id}" tabindex="0"${selCls({caso:c.id})}><td class="mono">${c.id}</td><td><div class="nm">${vitimasComCopia(c)}</div>${respDif(c)?`<div class="muted" style="font-size:12px">Resp.: ${comCopia(respDif(c))}</div>`:''}${pendTag(c)}</td><td>${esc(tecnicaRef(c))}</td><td class="mono">${fmt(c.inicio_acomp)}</td><td>${COMPLEX[c.complexidade]||'—'}</td>${gesCells(c)}</tr>`
@@ -1066,7 +1077,7 @@ function imprimirLista(titulo, filtros, ordem, cab, linhas, larg){
 /* "técnica (crescente)": a ordem escolhida no clique do cabeçalho, para o topo do PDF */
 const ordemTxt = (o, ROT) => { const k = String(o||'').replace(/^-/,''); return ROT[k] ? `${ROT[k]} (${o.startsWith('-') ? 'decrescente' : 'crescente'})` : ''; };
 const ROT_ORD = {id:'nº', nome:'nome', rem:'remetente', recebido:'data de recebimento', prazo:'prazo', mov:'última movimentação', etapa:'etapa', sit:'situação',
-  desde:'data do repasse', tec:'técnica', inicio:'início do acompanhamento', cx:'complexidade', ges:'situação no GESUAS', prio:'prioridade'};
+  desde:'data do repasse', tec:'técnica', inicio:'início do acompanhamento', cx:'complexidade', ges:'situação no GESUAS', prio:'prioridade', fim:'data de encerramento', desf:'desfecho'};
 /* PDF da lista de casos do CREAS: a mesma lista, com os mesmos filtros e a mesma ordem da tela (inclusive a do
    clique no cabeçalho), sem limite de linhas */
 function pdfLista(){
@@ -1089,7 +1100,7 @@ function pdfLista(){
     return [`<span class="mono">${esc(c.id)}</span>`,
       `<b>${esc(pessoasTxt(c))}</b>${p([resp && 'Resp.: '+esc(resp), esc(bairroDe(c))].filter(Boolean).join(' · '))}${p(esc(c.contato||''))}`,
       `${esc(remDe(c))}${p(esc(doc))}${p([c.recebido && 'recebido '+fmt(c.recebido), prazo].filter(Boolean).join(' · '))}`,
-      `${esc(etapaRot(c))}${p(esc(tec||''))}${p(c.inicio_acomp && c.etapa==='acompanhamento' ? 'desde '+fmt(c.inicio_acomp) : '')}${p(c.etapa==='acompanhamento' && COMPLEX[c.complexidade] ? 'complexidade '+esc(COMPLEX[c.complexidade].toLowerCase()) : '')}${p(c.etapa==='repasse' && desdeRepasse(c) ? 'repassado em '+fmt(desdeRepasse(c)) : '')}${p(['triagem','avaliacao'].includes(c.etapa) && ultimaMov(c) ? 'últ. movimentação '+fmt(ultimaMov(c)) : '')}${p(c.etapa==='encerrado' ? esc(c.desfecho||'') : '')}`,
+      `${esc(etapaRot(c))}${p(esc(tec||''))}${p(c.inicio_acomp && c.etapa==='acompanhamento' ? 'desde '+fmt(c.inicio_acomp) : '')}${p(c.etapa==='acompanhamento' && COMPLEX[c.complexidade] ? 'complexidade '+esc(COMPLEX[c.complexidade].toLowerCase()) : '')}${p(c.etapa==='repasse' && desdeRepasse(c) ? 'repassado em '+fmt(desdeRepasse(c)) : '')}${p(['triagem','avaliacao'].includes(c.etapa) && ultimaMov(c) ? 'últ. movimentação '+fmt(ultimaMov(c)) : '')}${p(c.etapa==='encerrado' ? esc(c.desfecho||'')+(fimCaso(c) ? ' em '+fmt(fimCaso(c)) : '') : '')}`,
       c.prioridade ? esc(PRIO[c.prioridade]||c.prioridade) : '—',
       s ? `${esc(SIT[s.tipo]||'')}${p(s.tipo==='ok' ? 'PAF '+esc((s.paf||'em branco').toLowerCase()) : '')}` : '—']; });
   imprimirLista('Casos · '+(ABAS[f.etapa]||f.etapa), filtros, ordem, ['Nº','Vítima(s) / família','Encaminhamento','Situação','Prior.','GESUAS'], linhas, [9,30,20,19,8,14]);

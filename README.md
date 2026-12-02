@@ -46,6 +46,7 @@ Sistema web (Google Apps Script) para registrar os encaminhamentos recebidos pel
   - não localizado;
   - outro serviço;
   - arquivar.
+- **Desligados.** O item **Desligados**, no menu, abaixo das técnicas, abre a aba Encerrados filtrada pelos casos que saíram do acompanhamento: desligados à mão ou pela importação do GESUAS. A aba Encerrados mostra quem acompanhava e desde quando, a data em que o caso saiu e o desfecho com o motivo e a observação. Dá para filtrar por técnica, ordenar por qualquer coluna e baixar em PDF ou planilha. O mesmo filtro está em Situação: "Desligados do acompanhamento".
 - **Voltar etapa (corrigir um registro feito por engano).** Na tela do caso, a coordenação tem o botão **↶ Voltar para…**, que desfaz a última mudança de etapa:
   - avaliação → triagem;
   - repasse → avaliação (a indicação de acompanhamento é desfeita);
