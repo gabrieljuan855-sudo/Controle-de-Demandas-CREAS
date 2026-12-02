@@ -967,6 +967,54 @@ function api_reabrir(id, destino) {
 }
 
 /**
+ * Para onde um caso volta ao desfazer a última mudança de etapa (correção de registro feito por engano).
+ * avaliação → triagem; repasse → avaliação; acompanhamento → repasse (se passou pela avaliação) ou triagem;
+ * encerrado → acompanhamento (se foi desligado), avaliação (se passou por ela) ou triagem.
+ * A mesma regra está em etapaAnterior() no navegador.
+ */
+function etapaAnteriorCaso(c) {
+  var aval = sim(c.passou_avaliacao);
+  switch (c.etapa) {
+    case 'avaliacao': return 'triagem';
+    case 'repasse': return 'avaliacao';
+    case 'acompanhamento': return aval ? 'repasse' : 'triagem';
+    case 'encerrado': return c.desligamento && c.tecnica && c.inicio_acomp ? 'acompanhamento' : aval ? 'avaliacao' : 'triagem';
+  }
+  return '';
+}
+
+/**
+ * Volta o caso uma etapa. "de" é a etapa que a tela mostrava: se o caso já mudou (clique repetido ou outra
+ * pessoa), nada é feito. Registros, violações e prioridade ficam; o motivo vai para o histórico.
+ */
+function api_voltarEtapa(id, de, motivo) {
+  exigir(['coordenacao']);
+  return comTrava(function () {
+    var c = buscarCaso(id);
+    if (c.etapa !== de) return montarCasos([String(id)])[0];
+    var para = etapaAnteriorCaso(c);
+    if (!para) throw new Error('Este caso já está na triagem.');
+    var antes = ETAPA_ROTULO[c.etapa] || c.etapa;
+    if (para === 'acompanhamento') {
+      c.desfecho = 'Passado para acompanhamento'; c.desfecho_data = c.inicio_acomp; c.desfecho_obs = ''; c.desligamento = '';
+    } else if (para === 'repasse') {
+      c.desfecho = 'Indicado acompanhamento'; c.tecnica = ''; c.inicio_acomp = ''; c.complexidade = '';
+    } else {
+      c.desfecho = ''; c.desfecho_data = ''; c.desfecho_obs = ''; c.desligamento = '';
+      if (c.inicio_acomp) { c.tecnica = ''; c.inicio_acomp = ''; c.complexidade = ''; }
+      if (para === 'triagem') c.passou_avaliacao = '';
+    }
+    c.etapa = para;
+    registrarHistorico(id, 'Etapa desfeita: de "' + antes + '" voltou para "' + (ETAPA_ROTULO[para] || para) + '"' +
+      (String(motivo || '').trim() ? '. Motivo: ' + String(motivo).trim() : ''));
+    return salvarCasoLinha(c);
+  });
+}
+
+var ETAPA_ROTULO = { triagem: 'Aguardando triagem', avaliacao: 'Em avaliação social', repasse: 'Aguardando repasse',
+  acompanhamento: 'Em acompanhamento', encerrado: 'Encerrado' };
+
+/**
  * Conferência manual com o GESUAS.
  * confirmar: nome é a família do GESUAS ("está no GESUAS" sempre escolhe a família, para o sistema perceber quando ela sair);
  * rejeitar: nome não é esta família; desfazer: volta à comparação automática.

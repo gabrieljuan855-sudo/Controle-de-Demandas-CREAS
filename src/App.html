@@ -1426,7 +1426,7 @@ function vCaso(){
   const nowIdx = {triagem:1,avaliacao:2,repasse:3,acompanhamento:4,encerrado:-1}[c.etapa];
   // uma página só, com rolagem: dados, registros, acompanhamento e, recolhido no fim, o histórico
   const comAcomp = !!(c.inicio_acomp && coord());
-  return `<div class="row" style="margin-bottom:10px"><button class="btn small" data-back>← Voltar</button>${coord()?'<button class="btn small" data-editar>Editar dados</button>':''}<button class="btn small" data-imprimir title="${fichaDeAcomp(c)?'Ficha de encaminhamento para acompanhamento':'Ficha de avaliação social'}">Imprimir ficha</button></div>
+  return `<div class="row" style="margin-bottom:10px"><button class="btn small" data-back>← Voltar</button>${coord()?'<button class="btn small" data-editar>Editar dados</button>':''}<button class="btn small" data-imprimir title="${fichaDeAcomp(c)?'Ficha de encaminhamento para acompanhamento':'Ficha de avaliação social'}">Imprimir ficha</button>${coord() && etapaAnterior(c) ? `<button class="btn small" data-voltaretapa title="Desfaz a última mudança de etapa, para corrigir um registro feito por engano">↶ Voltar para ${esc(ETAPA_CURTA[etapaAnterior(c)])}</button>` : ''}</div>
   <div class="top"><div><div class="row" style="gap:8px"><span class="mono muted">Caso ${c.id}</span>${pill(c)}${prio(c.prioridade)}${String(c.origem||'').startsWith('migra')?'<span class="pill p-encerrado">migrado</span>':''}</div><h1 style="margin-top:6px">${comCopia(nomeCaso(c))}</h1>
   <p>${esc(c.descricao)}</p></div></div>
   <div class="steps">${stepsArr.map(([l,done],i) => `<div class="step ${i===nowIdx?'now':done?'done':''}"><div class="bar"></div>${l}${i===2&&pulouAval?' <span class="muted">(não houve)</span>':''}</div>`).join('')}</div>
@@ -1512,7 +1512,7 @@ function acaoEtapa(c){
   if (c.etapa==='avaliacao') return `<section class="panel stack" style="margin-bottom:16px"><div><h2>Desfecho da avaliação</h2></div>
     <div class="outcomes">${DESFECHOS_AVAL.map(([k,t,s],i) => `<button class="${i===0?'main-o':''}" data-out="${esc(k)}"><b>${t}</b><small>${s}</small></button>`).join('')}</div></section>`;
   if (c.etapa==='acompanhamento' && coord()) return `<div class="row" style="margin-bottom:16px;justify-content:flex-end"><button class="btn" data-out="deslig">Desligar do acompanhamento</button></div>`;
-  if (c.etapa==='encerrado') return `<div class="panel row" style="margin-bottom:16px;justify-content:space-between"><div><span class="label">Desfecho</span><div style="font-weight:600;margin-top:4px">${esc(c.desfecho||'—')}${c.desfecho_data?' em '+fmt(c.desfecho_data):''}</div>${c.desfecho_obs?`<div class="muted">${esc(c.desfecho_obs)}</div>`:''}</div>${coord()?'<button class="btn small" data-reabrir>Reabrir caso</button>':''}</div>`;
+  if (c.etapa==='encerrado') return `<div class="panel row" style="margin-bottom:16px;justify-content:space-between"><div><span class="label">Desfecho</span><div style="font-weight:600;margin-top:4px">${esc(c.desfecho||'—')}${c.desfecho_data?' em '+fmt(c.desfecho_data):''}</div>${c.desfecho_obs?`<div class="muted">${esc(c.desfecho_obs)}</div>`:''}</div>${coord()?'<button class="btn small" data-voltaretapa>Reabrir caso</button>':''}</div>`;
   return '';
 }
 function tabDados(c){
@@ -1728,6 +1728,42 @@ function modal(html, onOk, rotuloOk='Confirmar', classeOk='primary', classeModal
 }
 const campoTecnica = () => `<label class="field"><span>Técnica de referência</span><select id="m_tec">${opcoes(TECNICAS(), '')}</select></label>
   <label class="field"><span>Complexidade</span><select id="m_cx"><option value="0.5">Baixa (0,5)</option><option value="1" selected>Média (1)</option><option value="1.5">Alta (1,5)</option></select></label>`;
+/* etapa para onde o caso volta ao desfazer a última mudança (a mesma regra de etapaAnteriorCaso no servidor) */
+const etapaAnterior = c => ({avaliacao:'triagem', repasse:'avaliacao', acompanhamento: c.passou_avaliacao ? 'repasse' : 'triagem',
+  encerrado: c.desligamento && c.tecnica && c.inicio_acomp ? 'acompanhamento' : c.passou_avaliacao ? 'avaliacao' : 'triagem'})[c.etapa] || '';
+const ETAPA_CURTA = {triagem:'triagem', avaliacao:'avaliação', repasse:'repasse', acompanhamento:'acompanhamento'};
+function voltarLocal(c, para){
+  if (para==='acompanhamento') Object.assign(c, {desfecho:'Passado para acompanhamento', desfecho_data:c.inicio_acomp, desfecho_obs:'', desligamento:''});
+  else if (para==='repasse') Object.assign(c, {desfecho:'Indicado acompanhamento', tecnica:'', inicio_acomp:'', complexidade:''});
+  else { Object.assign(c, {desfecho:'', desfecho_data:'', desfecho_obs:'', desligamento:''});
+    if (c.inicio_acomp) Object.assign(c, {tecnica:'', inicio_acomp:'', complexidade:''});
+    if (para==='triagem') c.passou_avaliacao = false; }
+  c.etapa = para;
+}
+/* desfaz a última mudança de etapa (registro feito por engano); no caso encerrado, também dá para mandar à nova triagem */
+function voltarEtapa(c){
+  const para = etapaAnterior(c); if (!para) return;
+  const tec = c.etapa==='acompanhamento' ? tecnicaRef(c) : c.tecnica;
+  const efeito = c.etapa==='avaliacao' ? 'Sai da fila da avaliação social e volta a aguardar a triagem.'
+    : c.etapa==='repasse' ? 'A indicação de acompanhamento é desfeita e o caso volta à avaliação social.'
+    : c.etapa==='acompanhamento' ? `Sai do acompanhamento${tec?' de '+esc(tec):''} e ${para==='repasse' ? 'volta a aguardar a escolha da técnica' : 'volta a aguardar a triagem'}.`
+    : para==='acompanhamento' ? `Desfaz o desligamento: volta ao acompanhamento com ${esc(c.tecnica)}, desde ${fmt(c.inicio_acomp)}.`
+    : `Desfaz o desfecho${c.desfecho?` "${esc(c.desfecho)}"`:''} e o caso volta ${para==='avaliacao' ? 'à avaliação social' : 'a aguardar a triagem'}.`;
+  const novaTriagem = c.etapa==='encerrado' && para!=='triagem';
+  modal(`<h2>${c.etapa==='encerrado' ? 'Reabrir caso' : 'Voltar etapa'}</h2>
+    ${novaTriagem ? `<div class="choice" style="grid-template-columns:minmax(0,1fr)">
+      <label class="opt"><input type="radio" name="m_volta" value="${para}" checked><div><b>Voltar para ${esc(ETAPA_CURTA[para])}</b><small>${efeito}</small></div></label>
+      <label class="opt"><input type="radio" name="m_volta" value="nova"><div><b>Nova triagem</b><small>O caso começa de novo, em "Aguardando triagem".</small></div></label></div>`
+    : `<p style="margin:0"><b>${esc(ETAPAS[c.etapa])}</b> → <b>${esc(ETAPAS[para])}</b>. ${efeito}</p>`}
+    <p class="muted" style="margin:0;font-size:12.5px">Registros, violações e prioridade não mudam. A volta fica no histórico do caso.</p>
+    <label class="field"><span>Motivo (opcional)</span><input id="m_mot" placeholder="${c.etapa==='encerrado' ? 'Ex.: encerrado por engano' : 'Ex.: etapa marcada por engano'}"></label>`, async () => {
+    const esc_ = document.querySelector('#layer [name=m_volta]:checked'), nova = esc_ && esc_.value==='nova', mot = $('#m_mot').value.trim(), de = c.etapa;
+    if (nova){ Object.assign(c, {etapa:'triagem', desfecho:'', desfecho_data:'', desfecho_obs:'', desligamento:''});
+      salvar(c, 'Caso reaberto', 'api_reabrir', [c.id, 'triagem']); return c; }
+    c.historico.push({data_hora:new Date().toISOString(), usuario:autorTxt(), acao:`Etapa desfeita: de "${ETAPAS[de]}" voltou para "${ETAPAS[para]}"${mot?'. Motivo: '+mot:''}`});
+    voltarLocal(c, para);
+    salvar(c, 'Etapa desfeita', 'api_voltarEtapa', [c.id, de, mot]); return c; }, c.etapa==='encerrado' ? 'Reabrir' : 'Voltar etapa');
+}
 /* aplicam na tela, na hora, a mesma mudança que o servidor vai gravar */
 function repassarLocal(c, t, cx){ Object.assign(c, {etapa:'acompanhamento', tecnica:t, complexidade:Number(cx)||1, inicio_acomp:iso(HOJE), desfecho:'Passado para acompanhamento', desfecho_data:iso(HOJE)}); }
 function encerrarLocal(c, desfecho, obs){ Object.assign(c, {etapa:'encerrado', desfecho, desfecho_data:iso(HOJE), desfecho_obs:obs||''}); }
@@ -2648,16 +2684,8 @@ function bind(){
   if (S.view==='caso' && S.tab==='registros'){ S.tab = 'dados'; setTimeout(() => { const r = $('#sec-reg'); if (r){ r.scrollIntoView({block:'start'}); const t = $('#r_txt'); if (t) t.focus({preventScroll:true}); } }, 0); }
   const c = DB.casos.find(x => x.id===S.caso);
   m.querySelectorAll('[data-out]').forEach(el => el.onclick = () => acao(c, el.dataset.out));
-  // caso desligado (à mão ou pela importação do GESUAS) pode voltar ao acompanhamento com a mesma técnica e data de início
-  const rb = m.querySelector('[data-reabrir]'); if (rb) rb.onclick = () => { const volta = !!(c.desligamento && c.tecnica && c.inicio_acomp);
-    modal(`<h2>Reabrir caso</h2>${volta ? `<div class="choice" style="grid-template-columns:minmax(0,1fr)">
-        <label class="opt"><input type="radio" name="m_reab" value="acompanhamento" checked><div><b>Voltar ao acompanhamento</b><small>Com ${esc(c.tecnica)}, desde ${fmt(c.inicio_acomp)}. Desfaz o desligamento.</small></div></label>
-        <label class="opt"><input type="radio" name="m_reab" value="triagem"><div><b>Nova triagem</b><small>O caso volta para "Aguardando triagem".</small></div></label></div>`
-      : '<p style="margin:0">O caso volta para "Aguardando triagem".</p>'}`, async () => {
-      const dest = volta ? document.querySelector('#layer [name=m_reab]:checked').value : 'triagem';
-      if (dest==='acompanhamento') Object.assign(c, {etapa:'acompanhamento', desfecho:'Passado para acompanhamento', desfecho_data:c.inicio_acomp, desfecho_obs:'', desligamento:''});
-      else Object.assign(c, {etapa:'triagem', desfecho:'', desfecho_data:'', desfecho_obs:'', desligamento:''});
-      salvar(c, dest==='acompanhamento' ? 'Desligamento desfeito' : 'Caso reaberto', 'api_reabrir', [c.id, dest]); return c; }); };
+  // voltar etapa (topo do caso) e reabrir (caso encerrado): desfazem uma mudança de etapa feita por engano
+  m.querySelectorAll('[data-voltaretapa]').forEach(el => el.onclick = () => voltarEtapa(c));
   m.querySelectorAll('[data-redit]').forEach(el => el.onclick = () => { const r = c.registros.find(x => x.id===el.dataset.redit); if (r) editarRegistro(c, r); });
   m.querySelectorAll('[data-rpend]').forEach(el => el.onclick = () => { const r = c.registros.find(x => x.id===el.dataset.rpend); if (!r) return;
     const feito = el.dataset.v==='1'; r.pendencia_ok = feito ? iso(HOJE) : ''; r.pendencia_ok_por = feito ? DB.email : '';
