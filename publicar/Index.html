@@ -205,7 +205,14 @@ dd{margin:0;font-weight:500}
 .outcomes button.main-o{border-color:var(--accent);background:var(--accent-soft)}
 
 /* charts */
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+/* indicadores: cada linha se estica até a borda, então um quadro sozinho na linha ocupa a largura toda (sem buraco) */
+.charts{display:flex;flex-wrap:wrap;gap:16px}
+.charts>section{flex:1 1 max(340px,calc((100% - 32px)/3));min-width:0}  /* no máximo 3 por linha */
+.charts>section.largo{flex-basis:100%}
+.ind-kpis{display:flex;flex-wrap:wrap}
+.ind-kpis>.kpi{flex:1 1 170px}
+.ind-bloco{margin-bottom:26px}
+.ind-tit{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin:0 0 10px 2px}
 .vbars{display:flex;align-items:flex-end;gap:6px;height:170px;padding-top:18px;border-bottom:1px solid var(--line);background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% 25%;background-position:0 18px}
 .vbar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;position:relative}
 .vbar i{display:block;width:70%;max-width:34px;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}
@@ -248,7 +255,7 @@ td.calor{background:color-mix(in srgb,var(--accent) calc(var(--a,0)*55%),transpa
   .app{grid-template-columns:minmax(0,1fr)}
   .seg{flex-wrap:wrap}
   .filters input{max-width:none;width:100%}
-  .charts{grid-template-columns:minmax(0,1fr)}
+  .charts>section{flex-basis:100%}
   .side{position:static;height:auto;flex-direction:column;gap:10px;padding:12px 16px;border-right:0;border-bottom:1px solid var(--line)}
   nav{flex-direction:row;overflow-x:auto;gap:4px}
   nav button{white-space:nowrap}
@@ -2750,62 +2757,74 @@ function vInd(){
   const per = [['12m','Últimos 12 meses'],['ano',`${HOJE.getFullYear()}`],['anoAnt',`${HOJE.getFullYear()-1}`],['tudo','Tudo']];
   const fd = n => n===null ? semDados : `${n} <small>dia${n===1?'':'s'}</small>`;
 
+  const temMes = porMes.some(x => x.n || x.ant);
+  const temReg = regs.length > 0;
+  const outras = cont(C.filter(c => c.diagnostico.includes('out')).map(c => String(c.violacao_outra||'').trim() || 'Não informada'));
+  const terrNom = terr.filter(x => x[0]).slice(0,10);
+  const temposOk = tempos.filter(([,v]) => mediana(v)!==null);
+
+  /* quadros por assunto; o que não tem dado no período não aparece (nada de quadro vazio).
+     "largo" ocupa a linha inteira; os demais dividem a linha e esticam para não deixar buraco */
+  const Q = (titulo, corpo, largo) => `<section class="panel stack${largo?' largo':''}"><h2>${titulo}</h2>${corpo}</section>`;
+  const blocos = [
+    ['Entrada e avaliação social', [
+      temMes && Q('Encaminhamentos por mês', `<div><div class="vbars">${porMes.map(x => `<div class="vbar" title="${x.l}/${String(x.ano).slice(2)}: ${x.n} · mesmo mês de ${x.ano-1}: ${x.ant}"><em>${x.n}</em><i style="height:${x.n/maxM*100}%"></i>${x.ant?`<s style="bottom:${x.ant/maxM*100}%"></s>`:''}</div>`).join('')}</div>
+      <div class="xl">${porMes.map(x => `<span>${x.l}</span>`).join('')}</div></div>
+      <div class="legenda"><span><i class="lg-barra"></i>Mês</span><span><i class="lg-ref"></i>Mesmo mês do ano anterior</span></div>`),
+      C.length && Q('Caminho dos encaminhamentos', `${hb(funil, C.length)}<div class="nota">Do total recebido no período. Casos enviados direto para o acompanhamento não passam pela avaliação.</div>`),
+      temposOk.length && Q('Tempo em cada etapa', `<table style="min-width:0"><thead><tr><th>Etapa</th><th style="text-align:right">Mediana</th><th style="text-align:right">Casos</th></tr></thead><tbody>
+      ${temposOk.map(([l,v]) => { const n = v.filter(x => x!==null && x>=0).length, m = mediana(v); return `<tr style="cursor:default"><td>${l}</td><td class="mono" style="text-align:right">${m} dias</td><td class="mono" style="text-align:right">${n}</td></tr>`; }).join('')}</tbody></table>
+      <div class="nota">Mediana: metade dos casos levou menos que isso. Casos migrados da planilha antiga ficam de fora.</div>`),
+      desf.length && Q('Desfecho das avaliações concluídas', hb(desf, aval.length)),
+      temReg && Q('Registros de atendimento', `<div class="row" style="gap:18px">${mediaReg===null?'':`<div><span class="label">Por avaliação concluída</span><div style="font-size:20px;font-weight:700">${mediaReg}</div></div>`}${comVD===null?'':`<div><span class="label">Avaliações com visita domiciliar</span><div style="font-size:20px;font-weight:700">${comVD}%</div></div>`}</div>
+      ${hb(regTipo)}`),
+      reinc.length && Q('Famílias que já tinham caso', `<div class="muted" style="font-size:12.5px">${reinc.length} dos ${C.length} encaminhamentos do período são de vítimas ou famílias com caso anterior.</div>
+      <div class="alist">${reinc.slice(0,8).map(x => `<div class="aitem" data-caso="${x.c.id}" tabindex="0"><div class="sev info"></div><div><div class="nm">${esc(nomeCaso(x.c))} <span class="mono muted">${x.c.id}</span></div><div class="muted" style="font-size:12.5px">Caso anterior: ${x.ant.id} · ${esc(x.ant.desfecho||ETAPAS[x.ant.etapa]||'')}</div></div><span></span></div>`).join('')}</div>`),
+      rems.length && Q('Por remetente', `<div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Remetente</th><th style="text-align:right">Recebidos</th><th style="text-align:right">Avaliações concluídas</th><th style="text-align:right">Indicaram acompanhamento</th><th style="text-align:right">Não confirmados</th></tr></thead><tbody>
+      ${rems.map(x => `<tr style="cursor:default"><td><button type="button" class="num-link" ${linkLista(lk({rem:x.r}))} title="Abrir a lista">${esc(x.r)}</button></td><td class="mono" style="text-align:right"><button type="button" class="num-link" ${linkLista(lk({rem:x.r}))}>${x.n}</button></td><td class="mono" style="text-align:right">${x.av}</td><td class="mono" style="text-align:right">${x.acomp===null?'—':x.acomp+'%'}</td><td class="mono" style="text-align:right">${x.nc===null?'—':x.nc+'%'}</td></tr>`).join('')}</tbody></table></div>
+      <div class="nota">Mostra quanto do que cada órgão encaminha se confirma como violação que justifica acompanhamento.</div>`, true)
+    ]],
+    ['Acompanhamento e GESUAS', [
+      evo.aguard && evoPainel('Famílias aguardando inclusão no GESUAS', evo.aguard, linkLista({etapa:'repasse', pend:'nreg'}), 'Repassadas para a técnica e ainda não registradas no GESUAS, no último dia de cada mês (no mês atual, hoje).', 'Os meses antigos só consideram quem ainda está em acompanhamento ou na lista do GESUAS; quem já saiu não entra na conta.'),
+      evo.sem60 && evoPainel(`Famílias sem atendimento há mais de ${LIM().atendimento} dias`, evo.sem60, linkLista({etapa:'acompanhamento', pend:'sematend'}), `Famílias PAEFI no GESUAS sem atendimento registrado nos ${LIM().atendimento} dias anteriores ao último dia do mês. A % é sobre as famílias PAEFI do GESUAS naquele mês.`, `Só aparecem os meses com ${LIM().atendimento} dias de atendimentos importados (desde ${fmt(atendIdx().min)}). Famílias que já saíram do GESUAS não entram nos meses antigos.`),
+      atP.length && Q('Atendimentos registrados no GESUAS', `<div><div class="vbars">${atMes.map(x => `<div class="vbar" title="${x.l}/${String(x.ano).slice(2)}: ${x.n} atendimentos"><em>${x.n}</em><i style="height:${x.n/maxA*100}%"></i></div>`).join('')}</div>
+      <div class="xl">${atMes.map(x => `<span>${x.l}</span>`).join('')}</div></div>
+      <div class="nota">Do relatório Famílias Atendidas por Técnico. Meses antes de ${fmt(atendIdx().min)} não foram importados.</div>`),
+      prod.length && Q('Produção por técnica', `<div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Técnica</th><th style="text-align:right">Atend.</th><th style="text-align:right">Famílias</th></tr></thead><tbody>
+      ${prod.map(x => `<tr style="cursor:default" title="${(x.n/x.fams).toFixed(1).replace('.',',')} atendimentos por família"><td>${esc(x.t)}</td><td class="mono" style="text-align:right">${x.n}</td><td class="mono" style="text-align:right">${x.fams}</td></tr>`).join('')}</tbody></table></div>
+      <div class="nota">Atendimentos registrados no GESUAS no período, e famílias diferentes atendidas. Passe o mouse na linha para ver a média por família.</div>`),
+      carga.length && Q('Carga por técnica', `<div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Técnica</th><th style="text-align:right">Famílias</th><th style="text-align:right">Carga</th></tr></thead><tbody>
+      ${carga.map(t => `<tr style="cursor:default"><td><button type="button" class="num-link" ${linkLista(t.f)} title="Abrir as famílias desta técnica">${esc(t.nome)}</button></td><td class="mono" style="text-align:right">${t.fam}</td><td class="mono" style="text-align:right">${String(t.peso).replace('.',',')}</td></tr>`).join('')}</tbody></table></div>
+      <div class="nota">Famílias PAEFI registradas no GESUAS (ou confirmadas à mão na conferência), as mesmas da lista que abre ao clicar no nome. Carga soma a complexidade de cada família (baixa 0,5 · média 1 · alta 1,5); as que estão só no GESUAS contam como média. Situação atual, não depende do período. PAF em branco e famílias aguardando inclusão estão na Conferência GESUAS.</div>`)
+    ]],
+    ['Perfil das demandas', [
+      viol.length && Q('Por violação', `${hb(viol, 0, k => lk({viol:k}))}${outras.length ? `<div style="font-size:12.5px"><span class="label">Dentro de "Outra"</span><div>${outras.map(([t,n]) => `${esc(t)} <b>${n}</b>`).join(' · ')}</div></div>` : ''}<div class="nota">Casos recebidos no período, pela violação marcada ao indicar acompanhamento (a mesma lista do GESUAS). Um caso pode ter mais de uma. Clique numa barra para ver os casos.</div>`),
+      terrNom.length && Q('Encaminhamentos por território', `${hb(terrNom, 0, b => lk({bairro:b}))}
+      <div class="nota">Encaminhamentos recebidos no período, pelo bairro do caso ou, se vazio, pelo do GESUAS.${semBairro?` ${semBairro} sem bairro.`:''}</div>`),
+      terrGes.some(x => x[0]) && Q('Famílias em acompanhamento por território', `${hb(terrGes.filter(x => x[0]))}<div class="nota">Bairro das famílias no GESUAS, tirado dos atendimentos importados. Situação atual.</div>`),
+      topViol.length && terrViol.some(x => x.b) && Q('Território × violação', `<div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Bairro</th>${topViol.map(([l]) => `<th style="text-align:right">${esc(l)}</th>`).join('')}</tr></thead><tbody>
+      ${terrViol.filter(x => x.b).map(x => `<tr style="cursor:default"><td>${esc(x.b)}</td>${x.n.map((n,i) => `<td class="mono calor" style="text-align:right;--a:${n/maxTV}" title="${esc(x.b)} · ${esc(topViol[i][0])}: ${n}">${n?`<button type="button" class="num-link" ${linkLista(lk({bairro:x.b, viol:topViol[i][2]}))}>${n}</button>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="nota">Casos recebidos no período, nos bairros com mais encaminhamentos. As 6 violações mais frequentes do período; um caso pode ter mais de uma. Cor mais forte, mais casos.</div>`, true)
+    ]]
+  ].map(([t, qs]) => [t, qs.filter(Boolean)]).filter(([, qs]) => qs.length);
+
+  // KPIs: só os que têm número; tempos sem caso medido ficam de fora
+  const kpis = [
+    `<button class="kpi" ${linkLista(lk({}))}><span>Encaminhamentos recebidos</span><b>${C.length}</b></button>`,
+    mediana(tAval)!==null && `<div class="kpi"><span>Tempo até concluir a avaliação (mediana)</span><b>${fd(mediana(tAval))}</b></div>`,
+    `<button class="kpi" ${linkLista({etapa:'avaliacao'})} title="Situação de hoje, não depende do período"><span>Em avaliação social hoje</span><b>${filaAval.length}</b>${tFila===null?'':`<small class="muted">na fila há ${tFila} dia${tFila===1?'':'s'} (mediana)</small>`}</button>`,
+    confirm!==null && `<div class="kpi"><span>Avaliações que indicaram acompanhamento</span><b>${confirm}%</b></div>`,
+    temGes() && `<button class="kpi" ${linkLista({etapa:'acompanhamento'})}><span>Famílias em acompanhamento no PAEFI${nMSE?` (mais ${nMSE} em MSE)`:''}</span><b>${famAcomp}</b></button>`,
+    temGes() && mediana(tGes)!==null && `<div class="kpi"><span>Repasse até a inclusão no GESUAS (mediana)</span><b>${fd(mediana(tGes))}</b></div>`,
+    temAtend() && temGes() && mediana(t1Atend)!==null && `<div class="kpi"><span>Repasse até o 1º atendimento no GESUAS (mediana)</span><b>${fd(mediana(t1Atend))}</b></div>`,
+    C.length && `<div class="kpi"><span>De famílias que já tinham caso</span><b>${pct(reinc.length, C.length)}%</b></div>`
+  ].filter(Boolean);
+
   return `<div class="top"><div><h1>Indicadores</h1></div>
     <div class="seg">${per.map(([k,l]) => `<button class="${(S.indPer||'12m')===k?'on':''}" data-per="${k}">${l}</button>`).join('')}</div></div>
-  <div class="kpis">
-    <button class="kpi" ${linkLista(lk({}))}><span>Encaminhamentos recebidos</span><b>${C.length}</b></button>
-    <div class="kpi"><span>Tempo até concluir a avaliação (mediana)</span><b>${fd(mediana(tAval))}</b></div>
-    <button class="kpi" ${linkLista({etapa:'avaliacao'})} title="Situação de hoje, não depende do período"><span>Em avaliação social hoje</span><b>${filaAval.length}</b>${tFila===null?'':`<small class="muted">na fila há ${tFila} dia${tFila===1?'':'s'} (mediana)</small>`}</button>
-    <div class="kpi"><span>Avaliações que indicaram acompanhamento</span><b>${confirm===null?semDados:confirm+'%'}</b></div>
-    ${temGes()?`<div class="kpi"><span>Repasse até a inclusão no GESUAS (mediana)</span><b>${fd(mediana(tGes))}</b></div>
-    <button class="kpi" ${linkLista({etapa:'acompanhamento'})}><span>Famílias em acompanhamento no PAEFI${nMSE?` (mais ${nMSE} em MSE)`:''}</span><b>${famAcomp}</b></button>`:''}
-    ${temAtend()&&temGes()?`<div class="kpi"><span>Repasse até o 1º atendimento no GESUAS (mediana)</span><b>${fd(mediana(t1Atend))}</b></div>`:''}
-    <div class="kpi"><span>De famílias que já tinham caso</span><b>${C.length?pct(reinc.length, C.length)+'%':semDados}</b></div>
-  </div>
-  <div class="charts">
-    <section class="panel stack"><h2>Encaminhamentos por mês</h2>
-      <div><div class="vbars">${porMes.map(x => `<div class="vbar" title="${x.l}/${String(x.ano).slice(2)}: ${x.n} · mesmo mês de ${x.ano-1}: ${x.ant}"><em>${x.n}</em><i style="height:${x.n/maxM*100}%"></i>${x.ant?`<s style="bottom:${x.ant/maxM*100}%"></s>`:''}</div>`).join('')}</div>
-      <div class="xl">${porMes.map(x => `<span>${x.l}</span>`).join('')}</div></div>
-      <div class="legenda"><span><i class="lg-barra"></i>Mês</span><span><i class="lg-ref"></i>Mesmo mês do ano anterior</span></div></section>
-    <section class="panel stack"><h2>Caminho dos encaminhamentos</h2>${hb(funil, C.length)}<div class="nota">Do total recebido no período. Casos enviados direto para o acompanhamento não passam pela avaliação.</div></section>
-    <section class="panel stack"><h2>Tempo em cada etapa</h2>
-      <table style="min-width:0"><thead><tr><th>Etapa</th><th style="text-align:right">Mediana</th><th style="text-align:right">Casos</th></tr></thead><tbody>
-      ${tempos.map(([l,v]) => { const n = v.filter(x => x!==null && x>=0).length, m = mediana(v); return `<tr style="cursor:default"><td>${l}</td><td class="mono" style="text-align:right">${m===null?'—':m+' dias'}</td><td class="mono" style="text-align:right">${n}</td></tr>`; }).join('')}</tbody></table>
-      <div class="nota">Mediana: metade dos casos levou menos que isso. Casos migrados da planilha antiga ficam de fora.</div></section>
-    <section class="panel stack"><h2>Desfecho das avaliações concluídas</h2>${hb(desf, aval.length)}</section>
-    <section class="panel stack" style="grid-column:1/-1"><h2>Por remetente</h2>
-      ${rems.length?`<div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Remetente</th><th style="text-align:right">Recebidos</th><th style="text-align:right">Avaliações concluídas</th><th style="text-align:right">Indicaram acompanhamento</th><th style="text-align:right">Não confirmados</th></tr></thead><tbody>
-      ${rems.map(x => `<tr style="cursor:default"><td><button type="button" class="num-link" ${linkLista(lk({rem:x.r}))} title="Abrir a lista">${esc(x.r)}</button></td><td class="mono" style="text-align:right"><button type="button" class="num-link" ${linkLista(lk({rem:x.r}))}>${x.n}</button></td><td class="mono" style="text-align:right">${x.av}</td><td class="mono" style="text-align:right">${x.acomp===null?'—':x.acomp+'%'}</td><td class="mono" style="text-align:right">${x.nc===null?'—':x.nc+'%'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Sem dados no período.</div>'}
-      <div class="nota">Mostra quanto do que cada órgão encaminha se confirma como violação que justifica acompanhamento.</div></section>
-    <section class="panel stack"><h2>Por violação</h2>${hb(viol, 0, k => lk({viol:k}))}${(() => { const o = cont(C.filter(c => c.diagnostico.includes('out')).map(c => String(c.violacao_outra||'').trim() || 'Não informada')); return o.length ? `<div style="font-size:12.5px"><span class="label">Dentro de "Outra"</span><div>${o.map(([t,n]) => `${esc(t)} <b>${n}</b>`).join(' · ')}</div></div>` : ''; })()}<div class="nota">Casos recebidos no período, pela violação marcada ao indicar acompanhamento (a mesma lista do GESUAS). Um caso pode ter mais de uma. Clique numa barra para ver os casos.</div></section>
-    <section class="panel stack"><h2>Registros de atendimento</h2>
-      <div class="row" style="gap:18px"><div><span class="label">Por avaliação concluída</span><div style="font-size:20px;font-weight:700">${mediaReg===null?'—':mediaReg}</div></div><div><span class="label">Avaliações com visita domiciliar</span><div style="font-size:20px;font-weight:700">${comVD===null?'—':comVD+'%'}</div></div></div>
-      ${hb(regTipo)}</section>
-    ${temAtend()?`<section class="panel stack"><h2>Atendimentos registrados no GESUAS</h2>
-      <div><div class="vbars">${atMes.map(x => `<div class="vbar" title="${x.l}/${String(x.ano).slice(2)}: ${x.n} atendimentos"><em>${x.n}</em><i style="height:${x.n/maxA*100}%"></i></div>`).join('')}</div>
-      <div class="xl">${atMes.map(x => `<span>${x.l}</span>`).join('')}</div></div>
-      <div class="nota">Do relatório Famílias Atendidas por Técnico. Meses antes de ${fmt(atendIdx().min)} não foram importados.</div></section>
-    <section class="panel stack"><h2>Produção por técnica</h2>
-      ${prod.length?`<div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Técnica</th><th style="text-align:right">Atend.</th><th style="text-align:right">Famílias</th></tr></thead><tbody>
-      ${prod.map(x => `<tr style="cursor:default" title="${(x.n/x.fams).toFixed(1).replace('.',',')} atendimentos por família"><td>${esc(x.t)}</td><td class="mono" style="text-align:right">${x.n}</td><td class="mono" style="text-align:right">${x.fams}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Sem atendimentos no período.</div>'}
-      <div class="nota">Atendimentos registrados no GESUAS no período, e famílias diferentes atendidas. Passe o mouse na linha para ver a média por família.</div></section>`:''}
-    ${evo.aguard ? evoPainel('Famílias aguardando inclusão no GESUAS', evo.aguard, linkLista({etapa:'repasse', pend:'nreg'}), 'Repassadas para a técnica e ainda não registradas no GESUAS, no último dia de cada mês (no mês atual, hoje).', 'Os meses antigos só consideram quem ainda está em acompanhamento ou na lista do GESUAS; quem já saiu não entra na conta.') : ''}
-    ${evo.sem60 ? evoPainel(`Famílias sem atendimento há mais de ${LIM().atendimento} dias`, evo.sem60, linkLista({etapa:'acompanhamento', pend:'sematend'}), `Famílias PAEFI no GESUAS sem atendimento registrado nos ${LIM().atendimento} dias anteriores ao último dia do mês. A % é sobre as famílias PAEFI do GESUAS naquele mês.`, `Só aparecem os meses com ${LIM().atendimento} dias de atendimentos importados (desde ${fmt(atendIdx().min)}). Famílias que já saíram do GESUAS não entram nos meses antigos.`) : ''}
-    <section class="panel stack"><h2>Por território</h2>${hb(terr.filter(x => x[0]).slice(0,10), 0, b => lk({bairro:b}))}
-      <div class="nota">Encaminhamentos recebidos no período, pelo bairro do caso ou, se vazio, pelo do GESUAS.${semBairro?` ${semBairro} sem bairro.`:''}</div></section>
-    ${topViol.length && terrViol.some(x => x.b)?`<section class="panel stack" style="grid-column:1/-1"><h2>Território × violação</h2>
-      <div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Bairro</th>${topViol.map(([l]) => `<th style="text-align:right">${esc(l)}</th>`).join('')}</tr></thead><tbody>
-      ${terrViol.filter(x => x.b).map(x => `<tr style="cursor:default"><td>${esc(x.b)}</td>${x.n.map((n,i) => `<td class="mono calor" style="text-align:right;--a:${n/maxTV}" title="${esc(x.b)} · ${esc(topViol[i][0])}: ${n}">${n?`<button type="button" class="num-link" ${linkLista(lk({bairro:x.b, viol:topViol[i][2]}))}>${n}</button>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-      <div class="nota">Casos recebidos no período, nos bairros com mais encaminhamentos. As 6 violações mais frequentes do período; um caso pode ter mais de uma. Cor mais forte, mais casos.</div></section>`:''}
-    ${terrGes.some(x => x[0])?`<section class="panel stack"><h2>Famílias em acompanhamento por território</h2>${hb(terrGes.filter(x => x[0]))}<div class="nota">Bairro das famílias no GESUAS, tirado dos atendimentos importados. Situação atual.</div></section>`:''}
-    ${carga.length?`<section class="panel stack" style="grid-column:1/-1"><h2>Carga por técnica</h2>
-      <div style="overflow-x:auto"><table style="min-width:0"><thead><tr><th>Técnica</th><th style="text-align:right">Famílias</th><th style="text-align:right">Carga</th></tr></thead><tbody>
-      ${carga.map(t => `<tr style="cursor:default"><td><button type="button" class="num-link" ${linkLista(t.f)} title="Abrir as famílias desta técnica">${esc(t.nome)}</button></td><td class="mono" style="text-align:right">${t.fam}</td><td class="mono" style="text-align:right">${String(t.peso).replace('.',',')}</td></tr>`).join('')}</tbody></table></div>
-      <div class="nota">Famílias PAEFI registradas no GESUAS (ou confirmadas à mão na conferência), as mesmas da lista que abre ao clicar no nome. Carga soma a complexidade de cada família (baixa 0,5 · média 1 · alta 1,5); as que estão só no GESUAS contam como média. Situação atual, não depende do período. PAF em branco e famílias aguardando inclusão estão na Conferência GESUAS.</div></section>`:''}
-    <section class="panel stack"><h2>Famílias que já tinham caso</h2>
-      ${reinc.length?`<div class="muted" style="font-size:12.5px">${reinc.length} dos ${C.length} encaminhamentos do período são de vítimas ou famílias com caso anterior.</div>
-      <div class="alist">${reinc.slice(0,8).map(x => `<div class="aitem" data-caso="${x.c.id}" tabindex="0"><div class="sev info"></div><div><div class="nm">${esc(nomeCaso(x.c))} <span class="mono muted">${x.c.id}</span></div><div class="muted" style="font-size:12.5px">Caso anterior: ${x.ant.id} · ${esc(x.ant.desfecho||ETAPAS[x.ant.etapa]||'')}</div></div><span></span></div>`).join('')}</div>`:'<div class="empty">Nenhum encaminhamento de família já conhecida no período.</div>'}</section>
-  </div>`;
+  <div class="kpis ind-kpis">${kpis.join('')}</div>
+  ${blocos.length ? blocos.map(([t, qs]) => `<div class="ind-bloco"><h3 class="ind-tit">${t}</h3><div class="charts">${qs.join('')}</div></div>`).join('')
+    : `<section class="panel"><div class="empty">Nenhum encaminhamento ${P.rot}. Escolha outro período acima.</div></section>`}`;
 }
 
 /* ================= modo de campo (celular) =================
