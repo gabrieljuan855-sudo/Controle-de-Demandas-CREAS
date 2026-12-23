@@ -1463,7 +1463,7 @@ function vCaso(){
   const comAcomp = !!(c.inicio_acomp && coord());
   return `<div class="row" style="margin-bottom:10px"><button class="btn small" data-back>← Voltar</button>${coord()?'<button class="btn small" data-editar>Editar dados</button>':''}<button class="btn small" data-imprimir title="${fichaDeAcomp(c)?'Ficha de encaminhamento para acompanhamento':'Ficha de avaliação social'}">Imprimir ficha</button>${coord() && etapaAnterior(c) ? `<button class="btn small" data-voltaretapa title="Desfaz a última mudança de etapa, para corrigir um registro feito por engano">↶ Voltar para ${esc(ETAPA_CURTA[etapaAnterior(c)])}</button>` : ''}</div>
   <div class="top"><div><div class="row" style="gap:8px"><span class="mono muted">Caso ${c.id}</span>${pill(c)}${prio(c.prioridade)}${String(c.origem||'').startsWith('migra')?'<span class="pill p-encerrado">migrado</span>':''}</div><h1 style="margin-top:6px">${comCopia(nomeCaso(c))}</h1>
-  <p>${esc(c.descricao)}</p></div></div>
+  ${c.descricao ? `<p class="desc-caso${S.descAberta===c.id?' aberta':''}" id="descCaso">${esc(c.descricao)}</p><button type="button" class="btn small desc-mais" data-descmais aria-controls="descCaso" hidden></button>` : ''}</div></div>
   <div class="steps">${stepsArr.map(([l,done],i) => `<div class="step ${i===nowIdx?'now':done?'done':''}"><div class="bar"></div>${l}${i===2&&pulouAval?' <span class="muted">(não houve)</span>':''}</div>`).join('')}</div>
   ${acaoEtapa(c)}
   <div class="detail">
@@ -2681,8 +2681,22 @@ function render(){
   if (S.view==='crm') bindCrm();
 }
 let BUSCA_T = null;
+/* descrição do caso: até três linhas; o botão só aparece quando o texto não cabe nelas */
+function ajustarDescricao(){
+  const p = $('#descCaso'), b = $('[data-descmais]'); if (!p || !b) return;
+  const aberta = S.descAberta===S.caso;
+  p.classList.remove('aberta');
+  const sobra = p.scrollHeight > p.clientHeight + 1;
+  p.classList.toggle('aberta', aberta);
+  b.hidden = !sobra; b.setAttribute('aria-expanded', aberta);
+  b.textContent = aberta ? 'Mostrar menos' : 'Mostrar tudo';
+}
+window.addEventListener('resize', ajustarDescricao);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarDescricao);
 function bind(){
   const m = $('#main');
+  const dm = m.querySelector('[data-descmais]');
+  if (dm){ dm.onclick = () => { S.descAberta = S.descAberta===S.caso ? null : S.caso; ajustarDescricao(); }; ajustarDescricao(); }
   notasEmIcone(m);
   // caso e família do GESUAS abrem por cima da lista; "Voltar" retorna a ela no mesmo ponto
   const detalhe = ['caso','familia'].includes(S.view);
