@@ -493,9 +493,9 @@ function acessoAtual() {
   if (!e) throw new Error('Não foi possível identificar sua conta Google. Entre com a conta autorizada e recarregue.');
   var coord = listaEmails(cfg.emails_coordenacao).indexOf(e) >= 0, aval = listaEmails(cfg.emails_avaliacao).indexOf(e) >= 0;
   var crm = listaEmails(cfg.emails_crm).indexOf(e) >= 0;
-  if (!coord && !aval && !crm) throw new Error('A conta ' + e + ' não tem acesso a este sistema. Peça à coordenação para incluir este e-mail na aba Config da planilha.');
+  if (!coord && !aval && !crm) throw new Error('A conta ' + e + ' não tem acesso a este sistema. Peça à coordenação para incluir este e-mail na tela Acessos do sistema.');
   AUTOR_CACHE = coord ? 'Coordenação' : aval ? 'Avaliação social' : 'CRM';
-  return ACESSO_CACHE = { creas: coord || aval, crm: crm };
+  return ACESSO_CACHE = { creas: coord || aval, crm: crm, gestao: coord };
 }
 
 /** 'coordenacao' para quem usa o CREAS (todos com o mesmo acesso); 'crm' para quem usa só o CRM. */
@@ -511,8 +511,95 @@ function autorAtual() {
 
 function exigir(papeis) {
   var p = papelAtual();
-  if (papeis.indexOf(p) < 0) throw new Error('Sua conta usa só o CRM. Para usar o CREAS, peça à coordenação para incluir seu e-mail numa das linhas do CREAS na aba Config.');
+  if (papeis.indexOf(p) < 0) throw new Error('Sua conta usa só o CRM. Para usar o CREAS, peça à coordenação para incluir seu e-mail no CREAS, na tela Acessos.');
   return p;
+}
+
+/* Tela Acessos: a coordenação (emails_coordenacao) vê e muda quem usa o sistema. As linhas da Config seguem
+   valendo e podem ser editadas à mão. Como o site grava com a conta de quem usa, a pessoa também precisa ser
+   editora da planilha: a tela mostra essa situação e pode compartilhar ou descompartilhar. */
+var LINHAS_ACESSO = ['emails_coordenacao', 'emails_avaliacao', 'emails_crm'];
+
+function exigirGestao() {
+  if (!acessoAtual().gestao) throw new Error('Só a coordenação pode ver e mudar os acessos.');
+}
+
+/** {email: 'dono' | 'editor' | 'leitor'} da planilha, ou null se o Google não deixar consultar. */
+function compartilhamentoPlanilha() {
+  try {
+    var ss = planilhaBase(), m = {}, dono = ss.getOwner();
+    ss.getViewers().forEach(function (u) { m[u.getEmail().toLowerCase()] = 'leitor'; });
+    ss.getEditors().forEach(function (u) { m[u.getEmail().toLowerCase()] = 'editor'; });
+    if (dono) m[dono.getEmail().toLowerCase()] = 'dono';
+    delete m[''];
+    return m;
+  } catch (e) { return null; }
+}
+
+function listarAcessos() {
+  CONFIG_CACHE = null;
+  var cfg = lerConfig(), comp = compartilhamentoPlanilha(), m = {};
+  var pessoa = function (e) { return m[e] || (m[e] = { email: e, creas: '', crm: false, planilha: comp ? comp[e] || '' : null }); };
+  listaEmails(cfg.emails_avaliacao).forEach(function (e) { pessoa(e).creas = 'avaliacao'; });
+  listaEmails(cfg.emails_coordenacao).forEach(function (e) { pessoa(e).creas = 'coordenacao'; });
+  listaEmails(cfg.emails_crm).forEach(function (e) { pessoa(e).crm = true; });
+  Object.keys(comp || {}).forEach(pessoa);  // tem a planilha compartilhada, mas não está em nenhuma linha
+  return Object.keys(m).sort().map(function (e) { return m[e]; });
+}
+
+function api_acessos() {
+  exigirGestao();
+  return { pessoas: listarAcessos(), aviso: '' };
+}
+
+/** Põe o e-mail só nas linhas dadas e tira das outras, sem mexer nos demais e-mails. Roda dentro da trava. */
+function gravarLinhasAcesso(email, linhas) {
+  CONFIG_CACHE = null;
+  var cfg = lerConfig();
+  LINHAS_ACESSO.forEach(function (k) {
+    var l = listaEmails(cfg[k]), tem = l.indexOf(email) >= 0, quer = linhas.indexOf(k) >= 0;
+    if (tem === quer) return;
+    gravarConfig(k, (quer ? l.concat(email) : l.filter(function (e) { return e !== email; })).join(', '));
+  });
+}
+
+/** a: {email, novo, creas: 'coordenacao' | 'avaliacao' | '', crm, compartilhar} */
+function api_salvarAcesso(a) {
+  exigirGestao();
+  var email = String(a.email || '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._%+'-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(email)) throw new Error('E-mail inválido: confira o endereço.');
+  if (['coordenacao', 'avaliacao', ''].indexOf(a.creas) < 0) throw new Error('Acesso ao CREAS inválido.');
+  if (!a.creas && !a.crm) throw new Error('Escolha pelo menos uma parte do sistema: CREAS ou CRM.');
+  if (email === emailAtual() && a.creas !== 'coordenacao') throw new Error('Você não pode tirar a sua própria coordenação. Peça a outra pessoa da coordenação.');
+  comTrava(function () {
+    if (a.novo) {
+      CONFIG_CACHE = null; var cfg = lerConfig();
+      if (LINHAS_ACESSO.some(function (k) { return listaEmails(cfg[k]).indexOf(email) >= 0; })) throw new Error('Este e-mail já tem acesso. Use Alterar na lista.');
+    }
+    gravarLinhasAcesso(email, (a.creas ? ['emails_' + a.creas] : []).concat(a.crm ? ['emails_crm'] : []));
+  });
+  var aviso = '';
+  if (a.compartilhar) {
+    try { planilhaBase().addEditor(email); }
+    catch (e) { aviso = 'O acesso foi salvo, mas o Google não deixou compartilhar a planilha com ' + email + '. Compartilhe pelo Google Planilhas, como Editor.'; }
+  }
+  return { pessoas: listarAcessos(), aviso: aviso };
+}
+
+/** a: {email, descompartilhar} */
+function api_removerAcesso(a) {
+  exigirGestao();
+  var email = String(a.email || '').trim().toLowerCase();
+  if (email === emailAtual()) throw new Error('Você não pode remover o seu próprio acesso. Peça a outra pessoa da coordenação.');
+  comTrava(function () { gravarLinhasAcesso(email, []); });
+  var aviso = '';
+  if (a.descompartilhar) {
+    try {
+      var ss = planilhaBase(), sit = (compartilhamentoPlanilha() || {})[email];
+      if (sit === 'leitor') ss.removeViewer(email); else ss.removeEditor(email);
+    } catch (e) { aviso = 'O acesso ao sistema foi removido, mas ' + email + ' ainda pode abrir a planilha: o Google não deixou tirar o compartilhamento. Tire pelo Google Planilhas.'; }
+  }
+  return { pessoas: listarAcessos(), aviso: aviso };
 }
 
 function sim(v) { return v === true || /^(SIM|TRUE|S|1)$/i.test(String(v).trim()); }
@@ -1288,7 +1375,7 @@ var CAMPOS_CRM = ['entrada', 'processo', 'chave', 'origem', 'situacao', 'nome', 
 var RESULTADO_STATUS_CRM = { aceitou: 'acompanhamento', recusou: 'inativo' };
 
 function exigirCrm() {
-  if (!acessoAtual().crm) throw new Error('Sua conta não usa o CRM. Peça à coordenação para incluir seu e-mail na linha emails_crm da aba Config.');
+  if (!acessoAtual().crm) throw new Error('Sua conta não usa o CRM. Peça à coordenação para incluir seu e-mail no CRM, na tela Acessos.');
 }
 
 /* contatos do CRM levam a assinatura do CRM, também para quem usa as duas partes */

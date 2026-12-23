@@ -17,7 +17,7 @@ var CAMPOS_CRM = ['entrada', 'processo', 'chave', 'origem', 'situacao', 'nome', 
 var RESULTADO_STATUS_CRM = { aceitou: 'acompanhamento', recusou: 'inativo' };
 
 function exigirCrm() {
-  if (!acessoAtual().crm) throw new Error('Sua conta não usa o CRM. Peça à coordenação para incluir seu e-mail na linha emails_crm da aba Config.');
+  if (!acessoAtual().crm) throw new Error('Sua conta não usa o CRM. Peça à coordenação para incluir seu e-mail no CRM, na tela Acessos.');
 }
 
 /* contatos do CRM levam a assinatura do CRM, também para quem usa as duas partes */

@@ -158,12 +158,18 @@ Sistema web (Google Apps Script) para registrar os encaminhamentos recebidos pel
 
 ## Quem acessa
 
-O sistema tem duas partes: o **CREAS** (entrada, triagem, avaliação, repasse, registros, GESUAS e indicadores) e o **CRM**, Centro de Referência da Mulher. Quem usa cada parte é escolhido na aba **Config** da planilha base, pelas linhas em que o e-mail está (vários e-mails na mesma linha, separados por vírgula):
+O sistema tem duas partes: o **CREAS** (entrada, triagem, avaliação, repasse, registros, GESUAS e indicadores) e o **CRM**, Centro de Referência da Mulher. Quem usa cada parte é escolhido na tela **Acessos** (menu, em "Outros"), que só aparece para a coordenação:
+
+- **Ver:** a lista de pessoas, o que cada uma usa e se a planilha base está compartilhada com ela. Quem só tem a planilha compartilhada, sem acesso ao sistema, aparece à parte.
+- **Adicionar, alterar e remover:** a mesma janela compartilha a planilha como Editor ou, na remoção, tira o compartilhamento. Se o Google não deixar, a tela avisa e o compartilhamento é feito pelo Google Planilhas.
+- Ninguém tira o próprio acesso nem a própria coordenação, para o sistema não ficar sem quem gerencie.
+
+A tela grava na aba **Config** da planilha base, que continua valendo e pode ser editada à mão (vários e-mails na mesma linha, separados por vírgula):
 
 | Linha da Config | Acesso | Assinatura |
 |---|---|---|
-| `emails_coordenacao` | CREAS | Coordenação |
-| `emails_avaliacao` | CREAS (o mesmo acesso da coordenação) | Avaliação social |
+| `emails_coordenacao` | CREAS e a tela Acessos | Coordenação |
+| `emails_avaliacao` | CREAS (o mesmo da coordenação, sem a tela Acessos) | Avaliação social |
 | `emails_crm` | CRM | CRM |
 
 - E-mail numa linha do CREAS **e** em `emails_crm`: usa os dois e troca no pé do menu ("Sistema", acima da identificação). O sistema abre na última parte usada.
@@ -183,8 +189,8 @@ O site roda com a conta Google de quem acessa. Por isso, só entra quem tem aces
    - o arquivo **HTML** `Index`: crie e cole o de `publicar/Index.html`.
    - Em **Configurações do projeto**, marque "Mostrar arquivo de manifesto appsscript.json" e substitua o conteúdo dele pelo de `src/appsscript.json`.
 4. Selecione a função `configurar` e clique em **Executar**. Autorize o acesso quando o Google pedir. As abas da base são criadas e o seu e-mail entra como coordenação.
-5. Na aba **Config** da planilha, preencha `emails_avaliacao` com o e-mail da avaliação social.
-6. Compartilhe a planilha base com esse e-mail como **Editor**. Isso é necessário porque o site grava na planilha com a conta de quem está usando.
+5. As outras pessoas entram depois, pela tela **Acessos** do sistema (ou preenchendo a aba **Config**).
+6. A planilha base precisa estar compartilhada com cada pessoa como **Editor**; a tela Acessos faz isso ao adicionar. Isso é necessário porque o site grava na planilha com a conta de quem está usando.
 7. Publique o site em **Implantar > Nova implantação > App da Web**:
    - Executar como: **Usuário que acessa o app da Web**
    - Quem pode acessar: **Qualquer pessoa com uma Conta do Google**
