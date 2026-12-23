@@ -22,6 +22,7 @@ Sistema web (Google Apps Script) para registrar os encaminhamentos recebidos pel
   - **Marcar como lançado no GESUAS** confirma que o registro já foi lançado lá, com a data; dá para desfazer. Vale para os registros feitos a partir de 02/10/2026; a parte de registros avisa quantos deles ainda não foram marcados.
   - **Registros e atendimentos do GESUAS numa lista só.** Na tela do caso, os atendimentos importados do relatório Famílias Atendidas por Técnico entram na mesma lista dos registros feitos aqui, por data. Atendimento do GESUAS no mesmo dia de um registro daqui é tratado como o mesmo atendimento: aparece dentro do registro ("✓ No GESUAS: atendimento com …") e o registro não pede mais "Marcar como lançado". Na linha aberta da lista de casos, **Último atend.** é o mais recente dos dois (aqui ou no GESUAS).
 - **Copiar nomes com um clique.** Um ícone ao lado dos nomes (vítimas, responsável, CPF e famílias do GESUAS) copia o texto para colar na busca do GESUAS, sem abrir o caso. Aparece nas listas, no painel, na tela do caso e na conferência do GESUAS.
+- **Descrição do caso recolhida.** Na tela do caso, a descrição ocupa a largura da tela e mostra até três linhas; o botão **Mostrar tudo** abre o texto inteiro e **Mostrar menos** recolhe.
 - **Modo de campo no celular.** No celular, o sistema abre só com a fila da avaliação social e o registro de atendimento: escolha o caso, toque no tipo (visita, tentativa de visita, atendimento, telefone), escreva ou dite pelo teclado e salve. Endereço e telefone (com um toque para ligar) aparecem no caso.
   - **Sem internet:** o registro fica guardado no celular e é enviado sozinho quando o sinal volta, sem duplicar. O que estava sendo escrito também fica guardado se a aba recarregar.
   - **Importante:** abra o sistema no celular **com internet, antes de sair**, e deixe a aba aberta. O Google não permite abrir o sistema do zero sem internet. Se a aba fechar, os registros guardados são enviados na próxima vez que o sistema abrir com internet.
@@ -157,12 +158,18 @@ Sistema web (Google Apps Script) para registrar os encaminhamentos recebidos pel
 
 ## Quem acessa
 
-O sistema tem duas partes: o **CREAS** (entrada, triagem, avaliação, repasse, registros, GESUAS e indicadores) e o **CRM**, Centro de Referência da Mulher. Quem usa cada parte é escolhido na aba **Config** da planilha base, pelas linhas em que o e-mail está (vários e-mails na mesma linha, separados por vírgula):
+O sistema tem duas partes: o **CREAS** (entrada, triagem, avaliação, repasse, registros, GESUAS e indicadores) e o **CRM**, Centro de Referência da Mulher. Quem usa cada parte é escolhido na tela **Acessos** (menu, em "Outros"), que só aparece para a coordenação:
+
+- **Ver:** a lista de pessoas, o que cada uma usa e se a planilha base está compartilhada com ela. Quem só tem a planilha compartilhada, sem acesso ao sistema, aparece à parte.
+- **Adicionar, alterar e remover:** a mesma janela compartilha a planilha como Editor ou, na remoção, tira o compartilhamento. Se o Google não deixar, a tela avisa e o compartilhamento é feito pelo Google Planilhas.
+- Ninguém tira o próprio acesso nem a própria coordenação, para o sistema não ficar sem quem gerencie.
+
+A tela grava na aba **Config** da planilha base, que continua valendo e pode ser editada à mão (vários e-mails na mesma linha, separados por vírgula):
 
 | Linha da Config | Acesso | Assinatura |
 |---|---|---|
-| `emails_coordenacao` | CREAS | Coordenação |
-| `emails_avaliacao` | CREAS (o mesmo acesso da coordenação) | Avaliação social |
+| `emails_coordenacao` | CREAS e a tela Acessos | Coordenação |
+| `emails_avaliacao` | CREAS (o mesmo da coordenação, sem a tela Acessos) | Avaliação social |
 | `emails_crm` | CRM | CRM |
 
 - E-mail numa linha do CREAS **e** em `emails_crm`: usa os dois e troca no pé do menu ("Sistema", acima da identificação). O sistema abre na última parte usada.
@@ -182,8 +189,8 @@ O site roda com a conta Google de quem acessa. Por isso, só entra quem tem aces
    - o arquivo **HTML** `Index`: crie e cole o de `publicar/Index.html`.
    - Em **Configurações do projeto**, marque "Mostrar arquivo de manifesto appsscript.json" e substitua o conteúdo dele pelo de `src/appsscript.json`.
 4. Selecione a função `configurar` e clique em **Executar**. Autorize o acesso quando o Google pedir. As abas da base são criadas e o seu e-mail entra como coordenação.
-5. Na aba **Config** da planilha, preencha `emails_avaliacao` com o e-mail da avaliação social.
-6. Compartilhe a planilha base com esse e-mail como **Editor**. Isso é necessário porque o site grava na planilha com a conta de quem está usando.
+5. As outras pessoas entram depois, pela tela **Acessos** do sistema (ou preenchendo a aba **Config**).
+6. A planilha base precisa estar compartilhada com cada pessoa como **Editor**; a tela Acessos faz isso ao adicionar. Isso é necessário porque o site grava na planilha com a conta de quem está usando.
 7. Publique o site em **Implantar > Nova implantação > App da Web**:
    - Executar como: **Usuário que acessa o app da Web**
    - Quem pode acessar: **Qualquer pessoa com uma Conta do Google**

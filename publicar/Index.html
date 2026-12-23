@@ -100,6 +100,15 @@ nav button.sub{padding:6px 12px 6px 40px;font-size:13.5px}
 .ib.on{color:var(--accent);background:var(--accent-soft)}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .top p{margin:4px 0 0;color:var(--ink-2);max-width:62ch}
+.top > div:has(> .desc-caso){flex:1 1 100%;min-width:0}
+.top p.desc-caso{max-width:none;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.top p.desc-caso.aberta{display:block;white-space:pre-line}
+.ac-tab{overflow-x:auto}
+.ac-tab table{min-width:620px}
+.ac-tab td{vertical-align:middle}
+.ac-falta{color:var(--crit)}
+.desc-mais{margin-top:8px}
+.desc-mais[hidden]{display:none}
 
 /* controls */
 .btn{cursor:pointer;border:1px solid var(--campo);background:var(--surface);padding:8px 14px;border-radius:10px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
@@ -798,6 +807,7 @@ const autorTxt = () => DB.autor || 'Coordenação';
 /* duas partes, escolhidas na aba Config: CREAS (coord()) e CRM, o Centro de Referência da Mulher.
    Quem tem as duas troca no menu; a tela do CRM fica em lilás. */
 const temCrm = () => !!(DB.acesso && DB.acesso.crm);
+const podeGerirAcessos = () => !!(DB.acesso && DB.acesso.gestao);
 const modoCrm = () => S.view==='crm';
 const SISTEMA_KEY = 'creas:sistema';
 const TECNICAS = () => (DB.listas.tecnicas || []);
@@ -1268,7 +1278,8 @@ function renderNav(){
     ];
     pai = 'casos';
     outros = [...(CELULAR ? [['campo','Modo de campo','','','campo']] : []),
-      ['auditoria','Verificar a base','','Procura na planilha sinais de dado perdido ou estragado (não muda nada)','escudo']];
+      ['auditoria','Verificar a base','','Procura na planilha sinais de dado perdido ou estragado (não muda nada)','escudo'],
+      ...(podeGerirAcessos() ? [['acessos','Acessos','','Quem usa o sistema: ver, adicionar, alterar e remover','acomp']] : [])];
   }
   // troca de parte, para quem usa as duas
   const sistemas = coord() && temCrm() ? [['sis:creas','CREAS','','CREAS: Centro de Referência Especializado de Assistência Social','creas'],['sis:crm','CRM','','CRM: Centro de Referência da Mulher','mulher']] : [];
@@ -1293,6 +1304,7 @@ function renderNav(){
   document.querySelectorAll('#nav button, #sis button').forEach(b => b.onclick = () => {
     const k = b.dataset.go;
     if (k==='auditoria') return verificarBase();
+    if (k==='acessos') S.acessos = null;  // relê a planilha a cada entrada
     if (k==='sis:crm' || k==='sis:creas'){ if (ligado(k)) return; return go(k==='sis:crm' ? 'crm' : 'painel'); }
     if (k==='crm' || cseg(k)){ LIM_LISTA = 300; S.crm.seg = cseg(k) || 'fazer'; S.crmSel = null; return go('crm'); }
     if (k==='campo') lsSet(COMPLETO_KEY, null);
@@ -2063,7 +2075,7 @@ function vCaso(){
   const comAcomp = !!(c.inicio_acomp && coord());
   return `<div class="row" style="margin-bottom:10px"><button class="btn small" data-back>← Voltar</button>${coord()?'<button class="btn small" data-editar>Editar dados</button>':''}<button class="btn small" data-imprimir title="${fichaDeAcomp(c)?'Ficha de encaminhamento para acompanhamento':'Ficha de avaliação social'}">Imprimir ficha</button>${coord() && etapaAnterior(c) ? `<button class="btn small" data-voltaretapa title="Desfaz a última mudança de etapa, para corrigir um registro feito por engano">↶ Voltar para ${esc(ETAPA_CURTA[etapaAnterior(c)])}</button>` : ''}</div>
   <div class="top"><div><div class="row" style="gap:8px"><span class="mono muted">Caso ${c.id}</span>${pill(c)}${prio(c.prioridade)}${String(c.origem||'').startsWith('migra')?'<span class="pill p-encerrado">migrado</span>':''}</div><h1 style="margin-top:6px">${comCopia(nomeCaso(c))}</h1>
-  <p>${esc(c.descricao)}</p></div></div>
+  ${c.descricao ? `<p class="desc-caso${S.descAberta===c.id?' aberta':''}" id="descCaso">${esc(c.descricao)}</p><button type="button" class="btn small desc-mais" data-descmais aria-controls="descCaso" hidden></button>` : ''}</div></div>
   <div class="steps">${stepsArr.map(([l,done],i) => `<div class="step ${i===nowIdx?'now':done?'done':''}"><div class="bar"></div>${l}${i===2&&pulouAval?' <span class="muted">(não houve)</span>':''}</div>`).join('')}</div>
   ${acaoEtapa(c)}
   <div class="detail">
@@ -2346,6 +2358,70 @@ function tabAcomp(c){
 function tabHist(c){
   const h = [...c.historico].sort((a,b) => String(a.data_hora).localeCompare(String(b.data_hora)));
   return `<div class="timeline" style="margin-top:8px">${h.map(x => `<div class="ev"><div class="when">${fmt(String(x.data_hora).slice(0,10))}</div><div>${esc(x.acao)} <span class="muted">· ${esc(x.usuario)}</span></div></div>`).join('')||'<div class="empty">Sem histórico.</div>'}</div>`;
+}
+
+/* ================= acessos ================= */
+const CREAS_ROT = {coordenacao:'Coordenação', avaliacao:'Avaliação social'};
+const temAcesso = p => !!(p.creas || p.crm);
+function vAcessos(){
+  const A = S.acessos, eu = String(DB.email||'').toLowerCase();
+  const topo = `<div class="top"><div><h1>Acessos</h1><p>Quem usa o sistema e o que cada pessoa vê.</p></div></div>`;
+  if (!A) return topo + `<section class="panel"><div class="empty">${S.acessosErro ? 'Não foi possível carregar a lista. <button class="btn small" data-acrecarregar>Tentar de novo</button>' : 'Carregando…'}</div></section>`;
+  const plan = p => p.planilha===null ? '<span class="muted">não foi possível consultar</span>' : p.planilha==='dono' ? 'Proprietário(a)' : p.planilha==='editor' ? 'Editor'
+    : `<b class="ac-falta">${p.planilha==='leitor' ? 'Só leitura: não consegue gravar' : 'Não compartilhada'}</b>`;
+  const linha = p => `<tr><td><b>${esc(p.email)}</b>${p.email===eu?' <span class="muted">(você)</span>':''}</td>
+    ${temAcesso(p) ? `<td>${CREAS_ROT[p.creas]||'<span class="muted">—</span>'}</td><td>${p.crm?'Sim':'<span class="muted">—</span>'}</td>` : ''}<td>${plan(p)}</td>
+    <td><div class="row" style="gap:6px;justify-content:flex-end"><button class="btn small" data-acalt="${esc(p.email)}">${temAcesso(p)?'Alterar':'Dar acesso'}</button>${p.email!==eu && (temAcesso(p) || p.planilha!=='dono') ? `<button class="btn small" data-acrem="${esc(p.email)}">${temAcesso(p)?'Remover':'Tirar da planilha'}</button>`:''}</div></td></tr>`;
+  const com = A.filter(temAcesso), sem = A.filter(p => !temAcesso(p));
+  return topo + `<section class="panel stack" style="margin-bottom:16px">
+    <div class="row" style="justify-content:space-between"><h2>Pessoas com acesso (${com.length})</h2><button class="btn primary" data-acnovo>Adicionar pessoa</button></div>
+    <div class="ac-tab"><table><thead><tr><th>E-mail</th><th>CREAS</th><th>CRM</th><th>Planilha base</th><th></th></tr></thead><tbody>${com.map(linha).join('')}</tbody></table></div>
+    <div class="nota">Coordenação e Avaliação social usam o CREAS do mesmo jeito: muda a assinatura dos registros, e só a coordenação gerencia os acessos. Para o sistema funcionar, a pessoa também precisa ser editora da planilha base.</div></section>
+  ${sem.length?`<section class="panel stack"><div><h2>Só na planilha (${sem.length})</h2><div class="muted" style="font-size:12.5px">Não entram no sistema, mas podem abrir a planilha com os dados dos casos.</div></div>
+    <div class="ac-tab"><table><thead><tr><th>E-mail</th><th>Planilha base</th><th></th></tr></thead><tbody>${sem.map(linha).join('')}</tbody></table></div></section>`:''}`;
+}
+async function carregarAcessos(){
+  S.acessosErro = false;
+  try { S.acessos = (await run('api_acessos')).pessoas; } catch(e){ S.acessosErro = true; }
+  if (S.view==='acessos') render();
+}
+function bindAcessos(){
+  const m = $('#main'), de = e => (S.acessos||[]).find(p => p.email===e);
+  if (!S.acessos){ const t = m.querySelector('[data-acrecarregar]'); if (t) t.onclick = () => { S.acessosErro = false; render(); }; else carregarAcessos(); return; }
+  m.querySelector('[data-acnovo]').onclick = () => modalAcesso(null);
+  m.querySelectorAll('[data-acalt]').forEach(b => b.onclick = () => modalAcesso(de(b.dataset.acalt)));
+  m.querySelectorAll('[data-acrem]').forEach(b => b.onclick = () => modalRemoverAcesso(de(b.dataset.acrem)));
+}
+function acessosSalvos(r, msg){
+  S.acessos = r.pessoas; $('#layer').innerHTML = ''; if (S.view==='acessos') render();
+  if (r.aviso) modal(`<h2>Falta uma parte</h2><p style="margin:0">${esc(r.aviso)}</p>`); else toast(msg);
+  return null;
+}
+function modalAcesso(p){
+  const eu = p && p.email===String(DB.email||'').toLowerCase(), creas = p ? p.creas : 'avaliacao';
+  const op = (v,t,s) => `<label class="opt"><input type="radio" name="ac_creas" value="${v}"${creas===v?' checked':''}${eu&&v!=='coordenacao'?' disabled':''}><div><b>${t}</b><small>${s}</small></div></label>`;
+  const falta = !p || (p.planilha!=='editor' && p.planilha!=='dono');
+  modal(`<h2>${!p?'Adicionar pessoa':temAcesso(p)?'Alterar acesso':'Dar acesso'}</h2>
+    ${p?`<p class="muted" style="margin:0">${esc(p.email)}</p>`:'<label class="field"><span>E-mail da conta Google *</span><input id="ac_email" type="email" autocomplete="off" placeholder="nome@gmail.com"></label>'}
+    <div class="stack" style="gap:8px"><span class="label">CREAS</span>
+      ${op('coordenacao','Coordenação','Usa o CREAS e gerencia os acessos')}${op('avaliacao','Avaliação social','Usa o CREAS; assina como avaliação social')}${op('','Não usa o CREAS','Não vê os casos do CREAS')}</div>
+    <div class="stack" style="gap:8px"><span class="label">CRM</span><label class="opt"><input type="checkbox" id="ac_crm"${p&&p.crm?' checked':''}><div><b>Usa o CRM</b><small>Centro de Referência da Mulher</small></div></label></div>
+    ${falta?'<label class="opt"><input type="checkbox" id="ac_comp" checked><div><b>Compartilhar a planilha base como Editor</b><small>Necessário para usar o sistema. A pessoa também poderá abrir a planilha, com todos os dados do CREAS e do CRM.</small></div></label>':''}`,
+    async () => {
+      const email = p ? p.email : $('#ac_email').value.trim(), r = $('#layer [name=ac_creas]:checked'), cr = r ? r.value : '', crm = $('#ac_crm').checked;
+      if (!email){ toast('Informe o e-mail.'); return null; }
+      if (!cr && !crm){ toast('Escolha pelo menos uma parte: CREAS ou CRM.'); return null; }
+      const res = await run('api_salvarAcesso', {email, novo:!p, creas:cr, crm, compartilhar: !!($('#ac_comp') && $('#ac_comp').checked)});
+      return acessosSalvos(res, eu ? 'Acesso salvo. Recarregue a página para ver a mudança.' : 'Acesso salvo.');
+    }, 'Salvar');
+}
+function modalRemoverAcesso(p){
+  const so = !temAcesso(p), naPlanilha = p.planilha==='editor' || p.planilha==='leitor';
+  modal(`<h2>${so?'Tirar da planilha':'Remover acesso'}</h2><p style="margin:0"><b>${esc(p.email)}</b> ${so?'deixa de abrir a planilha base.':'deixa de entrar no sistema. Os registros que a pessoa fez continuam.'}</p>
+    ${!so&&naPlanilha?'<label class="opt"><input type="checkbox" id="ac_desc" checked><div><b>Tirar também o compartilhamento da planilha</b><small>Sem isso, a pessoa ainda abre a planilha com os dados dos casos.</small></div></label>':''}
+    ${!so&&p.planilha==='dono'?'<p class="muted" style="margin:0">É quem criou a planilha: continua podendo abri-la.</p>':''}`,
+    async () => acessosSalvos(await run('api_removerAcesso', {email:p.email, descompartilhar: so || !!($('#ac_desc') && $('#ac_desc').checked)}), so ? 'Compartilhamento retirado.' : 'Acesso removido.'),
+    so?'Tirar da planilha':'Remover');
 }
 
 /* ================= modais ================= */
@@ -3266,6 +3342,7 @@ function render(){
   // quem usa só o CRM fica no CRM; quem não usa o CRM não chega a ele
   if (!coord() && S.view!=='crm') S.view = 'crm';
   if (!temCrm() && S.view==='crm') S.view = 'painel';
+  if (S.view==='acessos' && !podeGerirAcessos()) S.view = 'painel';
   const crm = modoCrm();
   if (crm) document.documentElement.dataset.sistema = 'crm'; else delete document.documentElement.dataset.sistema;
   if (coord() && temCrm()) lsSet(SISTEMA_KEY, crm ? 'crm' : null);
@@ -3275,14 +3352,29 @@ function render(){
   renderNav();
   document.body.classList.toggle('modo-campo', S.view==='campo');
   document.documentElement.classList.toggle('modo-campo', S.view==='campo');
-  m.innerHTML = S.view==='campo'?vCampo(): S.view==='painel'?vPainel(): S.view==='novo'?vNovo(): S.view==='casos'?vCasos(): S.view==='caso'?vCaso(): S.view==='gesuas'?vGesuas(): S.view==='familia'?vFamilia(): S.view==='crm'?vCrm(): vInd();
+  m.innerHTML = S.view==='campo'?vCampo(): S.view==='painel'?vPainel(): S.view==='novo'?vNovo(): S.view==='casos'?vCasos(): S.view==='caso'?vCaso(): S.view==='gesuas'?vGesuas(): S.view==='familia'?vFamilia(): S.view==='crm'?vCrm(): S.view==='acessos'?vAcessos(): vInd();
   if (S.view==='campo') return bindCampo(m);
   bind();
   if (S.view==='crm') bindCrm();
+  if (S.view==='acessos') bindAcessos();
 }
 let BUSCA_T = null;
+/* descrição do caso: até três linhas; o botão só aparece quando o texto não cabe nelas */
+function ajustarDescricao(){
+  const p = $('#descCaso'), b = $('[data-descmais]'); if (!p || !b) return;
+  const aberta = S.descAberta===S.caso;
+  p.classList.remove('aberta');
+  const sobra = p.scrollHeight > p.clientHeight + 1;
+  p.classList.toggle('aberta', aberta);
+  b.hidden = !sobra; b.setAttribute('aria-expanded', aberta);
+  b.textContent = aberta ? 'Mostrar menos' : 'Mostrar tudo';
+}
+window.addEventListener('resize', ajustarDescricao);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarDescricao);
 function bind(){
   const m = $('#main');
+  const dm = m.querySelector('[data-descmais]');
+  if (dm){ dm.onclick = () => { S.descAberta = S.descAberta===S.caso ? null : S.caso; ajustarDescricao(); }; ajustarDescricao(); }
   notasEmIcone(m);
   // caso e família do GESUAS abrem por cima da lista; "Voltar" retorna a ela no mesmo ponto
   const detalhe = ['caso','familia'].includes(S.view);
