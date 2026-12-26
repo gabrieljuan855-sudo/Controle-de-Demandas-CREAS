@@ -204,7 +204,14 @@ dd{margin:0;font-weight:500}
 .outcomes button.main-o{border-color:var(--accent);background:var(--accent-soft)}
 
 /* charts */
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+/* indicadores: cada linha se estica até a borda, então um quadro sozinho na linha ocupa a largura toda (sem buraco) */
+.charts{display:flex;flex-wrap:wrap;gap:16px}
+.charts>section{flex:1 1 max(340px,calc((100% - 32px)/3));min-width:0}  /* no máximo 3 por linha */
+.charts>section.largo{flex-basis:100%}
+.ind-kpis{display:flex;flex-wrap:wrap}
+.ind-kpis>.kpi{flex:1 1 170px}
+.ind-bloco{margin-bottom:26px}
+.ind-tit{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin:0 0 10px 2px}
 .vbars{display:flex;align-items:flex-end;gap:6px;height:170px;padding-top:18px;border-bottom:1px solid var(--line);background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% 25%;background-position:0 18px}
 .vbar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;position:relative}
 .vbar i{display:block;width:70%;max-width:34px;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}
@@ -247,7 +254,7 @@ td.calor{background:color-mix(in srgb,var(--accent) calc(var(--a,0)*55%),transpa
   .app{grid-template-columns:minmax(0,1fr)}
   .seg{flex-wrap:wrap}
   .filters input{max-width:none;width:100%}
-  .charts{grid-template-columns:minmax(0,1fr)}
+  .charts>section{flex-basis:100%}
   .side{position:static;height:auto;flex-direction:column;gap:10px;padding:12px 16px;border-right:0;border-bottom:1px solid var(--line)}
   nav{flex-direction:row;overflow-x:auto;gap:4px}
   nav button{white-space:nowrap}
